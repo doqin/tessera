@@ -2,8 +2,15 @@ import { expect, test, type Page } from "@playwright/test";
 
 const CHAT_API = "**/api/chat";
 
-/** Giả lập `/api/chat` (không gọi Groq thật): model gọi tool `search_docs` với query = prompt. */
+/** Giả lập `/api/chat` (không gọi Groq thật): model gọi tool `search_wikipedia` với query = prompt. */
 async function mockChatApi(page: Page) {
+  // Tool chạy client-side → chặn request ra Wikipedia thật.
+  await page.route("**/vi.wikipedia.org/**", (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: { query: { search: [{ title: "T", snippet: "S" }] } },
+    }),
+  );
   await page.route(CHAT_API, async (route) => {
     const cors = {
       "access-control-allow-origin": "*",
@@ -22,7 +29,7 @@ async function mockChatApi(page: Page) {
           {
             index: 0,
             id: `call-${prompt}`,
-            function: { name: "search_docs", arguments: JSON.stringify({ query: prompt }) },
+            function: { name: "search_wikipedia", arguments: JSON.stringify({ query: prompt }) },
           },
         ],
       }) +
@@ -120,7 +127,7 @@ test.describe("lastToolCall từ Chat được Dashboard đọc qua store dùng 
     await expect(page.getByText("Đang tìm")).toBeVisible();
     await page.getByRole("link", { name: "Dashboard" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.getByText("search_docs")).toBeVisible();
+    await expect(page.getByText("search_wikipedia")).toBeVisible();
     await expect(page.getByText("first", { exact: true })).toBeVisible();
 
     await page.getByRole("link", { name: "Chat" }).click();
