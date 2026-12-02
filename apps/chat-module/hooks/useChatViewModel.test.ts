@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useIntegrationStore } from "@tessera/integration-store";
+import { resetChatSession } from "../services/chatSessionStore";
 import { useChatViewModel } from "./useChatViewModel";
 import { sendPrompt } from "../services/chatService";
 
@@ -10,6 +11,7 @@ const sendPromptMock = sendPrompt as jest.MockedFunction<typeof sendPrompt>;
 describe("useChatViewModel", () => {
   beforeEach(() => {
     sendPromptMock.mockReset();
+    resetChatSession();
     useIntegrationStore.setState({ lastToolCall: null });
   });
 
@@ -83,6 +85,50 @@ describe("useChatViewModel", () => {
       { role: "assistant", content: "one" },
       { role: "user", content: "q2" },
     ]);
+  });
+
+  it("keeps the conversation when the hook unmounts and mounts again (navigation)", async () => {
+    sendPromptMock.mockResolvedValue({
+      message: { id: "a1", role: "agent", content: "một", status: "sent", createdAt: "now" },
+    });
+    const first = renderHook(() => useChatViewModel());
+    await act(async () => {
+      await first.result.current.submitPrompt("q1");
+    });
+    first.unmount();
+
+    const second = renderHook(() => useChatViewModel());
+    expect(second.result.current.messages.map((x) => x.content)).toEqual(["q1", "một"]);
+
+    await act(async () => {
+      await second.result.current.submitPrompt("q2");
+    });
+    expect(sendPromptMock.mock.calls[1][1]?.history).toEqual([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "một" },
+    ]);
+  });
+
+  it("still records the reply of a request that finishes after the hook unmounted", async () => {
+    let resolve!: (v: Awaited<ReturnType<typeof sendPrompt>>) => void;
+    sendPromptMock.mockReturnValue(new Promise((r) => (resolve = r)));
+    const first = renderHook(() => useChatViewModel());
+    let pending!: Promise<void>;
+    act(() => {
+      pending = first.result.current.submitPrompt("q1");
+    });
+    first.unmount();
+
+    const second = renderHook(() => useChatViewModel());
+    expect(second.result.current.isSending).toBe(true);
+    await act(async () => {
+      resolve({
+        message: { id: "a1", role: "agent", content: "muộn", status: "sent", createdAt: "now" },
+      });
+      await pending;
+    });
+    expect(second.result.current.messages.map((x) => x.content)).toEqual(["q1", "muộn"]);
+    expect(second.result.current.isSending).toBe(false);
   });
 
   it("updates the shared integration store when the response carries a toolCall", async () => {

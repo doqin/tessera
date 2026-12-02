@@ -85,5 +85,8 @@ Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" và
       _(**Kiểm thật 2026-12-02** (Groq + dev servers): "Tên mình là Khang, mình thích mèo" → "ok";
       lượt sau "Mình tên gì và thích con gì?" → "Bạn tên Khang, thích mèo." Proxy trả 400 cho
       `history` không hợp lệ.)_
-- [ ] **T020** Giữ hội thoại khi điều hướng `/chat` ↔ `/dashboard`: chuyển `messages`/`isSending` từ
+- [x] **T020** Giữ hội thoại khi điều hướng `/chat` ↔ `/dashboard`: chuyển `messages`/`isSending` từ
       `useState` sang store in-memory cấp module (AC7).
+      _(**Kiểm thật 2026-12-02** (Shell + Groq): chat → `/dashboard` → `/chat` bằng điều hướng
+      client-side (marker `window.__marker` còn nguyên = không reload) → hội thoại còn đủ; hỏi "Mình
+      tên gì và thích con gì?" → "Khang, thích mèo.")_

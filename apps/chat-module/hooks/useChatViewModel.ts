@@ -1,8 +1,14 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback } from "react";
 import { useIntegrationStore } from "@tessera/integration-store";
 import { sendPrompt } from "../services/chatService";
+import {
+  getChatSession,
+  setSending,
+  updateMessages,
+  useChatSession,
+} from "../services/chatSessionStore";
 import { buildHistory } from "../services/contextWindow";
 import type { Message } from "../types/chat";
 
@@ -27,11 +33,8 @@ export interface ChatViewModel {
 }
 
 export function useChatViewModel(): ChatViewModel {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [isSending, setIsSending] = useState(false);
-  // Luôn trỏ tới danh sách message mới nhất để submitPrompt (ổn định) dựng được lịch sử.
-  const messagesRef = useRef(messages);
-  messagesRef.current = messages;
+  // Hội thoại nằm ở store cấp module (không phải state của component) nên sống qua điều hướng.
+  const { messages, isSending } = useChatSession();
   const setLastToolCall = useIntegrationStore((state) => state.setLastToolCall);
 
   const submitPrompt = useCallback(
@@ -39,7 +42,7 @@ export function useChatViewModel(): ChatViewModel {
       const trimmed = promptText.trim();
       if (!trimmed) return;
 
-      const history = buildHistory(messagesRef.current);
+      const history = buildHistory(getChatSession().messages);
       const userMessage: Message = {
         id: createId(),
         role: "user",
@@ -47,8 +50,8 @@ export function useChatViewModel(): ChatViewModel {
         status: "sent",
         createdAt: new Date().toISOString(),
       };
-      setMessages((prev) => [...prev, userMessage]);
-      setIsSending(true);
+      updateMessages((prev) => [...prev, userMessage]);
+      setSending(true);
 
       const agentId = createId();
       let streamed = "";
@@ -65,15 +68,15 @@ export function useChatViewModel(): ChatViewModel {
               status: "sent",
               createdAt: new Date().toISOString(),
             };
-            setMessages((prev) => upsertMessage(prev, partial));
+            updateMessages((prev) => upsertMessage(prev, partial));
           },
         });
-        setMessages((prev) => upsertMessage(prev, { ...message, id: agentId }));
+        updateMessages((prev) => upsertMessage(prev, { ...message, id: agentId }));
         if (toolCall) {
           setLastToolCall(toolCall);
         }
       } catch {
-        setMessages((prev) => [
+        updateMessages((prev) => [
           ...prev,
           {
             id: createId(),
@@ -84,7 +87,7 @@ export function useChatViewModel(): ChatViewModel {
           },
         ]);
       } finally {
-        setIsSending(false);
+        setSending(false);
       }
     },
     [setLastToolCall],
