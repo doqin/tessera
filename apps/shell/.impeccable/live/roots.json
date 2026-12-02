@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "appRoot": "/run/media/azalea/Sandisk SD Card/repos/Doqin/tessera/apps/shell",
+  "repoRoot": "/run/media/azalea/Sandisk SD Card/repos/Doqin/tessera",
+  "contextRoot": "/run/media/azalea/Sandisk SD Card/repos/Doqin/tessera",
+  "sessionRoot": "/run/media/azalea/Sandisk SD Card/repos/Doqin/tessera/apps/shell/.impeccable/live",
+  "productPath": "/run/media/azalea/Sandisk SD Card/repos/Doqin/tessera/PRODUCT.md",
+  "designPath": null,
+  "resolvedFrom": "cwd"
+}

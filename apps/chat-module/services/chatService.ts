@@ -93,13 +93,14 @@ function accumulateToolCalls(pending: Map<number, PendingToolCall>, deltas: Tool
 }
 
 /**
- * Chạy tool mẫu cho tool-call cuối hợp lệ (store chỉ lưu `lastToolCall`). Tool lạ hoặc
+ * Chạy tool thật cho tool-call cuối hợp lệ (store chỉ lưu `lastToolCall`). Tool lạ hoặc
  * `arguments` không phải JSON object → bỏ qua (spec §9).
  */
-function resolveToolCall(
+async function resolveToolCall(
   pending: Map<number, PendingToolCall>,
   calledAt: string,
-): ToolCall | undefined {
+  signal?: AbortSignal,
+): Promise<ToolCall | undefined> {
   const entries = [...pending.entries()].sort(([a], [b]) => b - a).map(([, entry]) => entry);
   for (const entry of entries) {
     let params: unknown;
@@ -109,7 +110,7 @@ function resolveToolCall(
       continue;
     }
     if (typeof params !== "object" || params === null || Array.isArray(params)) continue;
-    const executed = executeTool(entry.name, params as Record<string, unknown>);
+    const executed = await executeTool(entry.name, params as Record<string, unknown>, { signal });
     if (!executed) continue;
     return {
       id: entry.id ?? createId(),
@@ -218,7 +219,7 @@ export async function sendPrompt(
   }
 
   const now = new Date().toISOString();
-  const toolCall = interrupted ? undefined : resolveToolCall(pendingToolCalls, now);
+  const toolCall = interrupted ? undefined : await resolveToolCall(pendingToolCalls, now, signal);
   // Model chỉ gọi tool mà không trả text: tránh bong bóng chat rỗng.
   const text = content || (toolCall ? `Đã gọi tool ${toolCall.name}.` : "");
 
