@@ -41,6 +41,8 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
   `./ChatModule`), không phụ thuộc trực tiếp vào internal của Shell hay Dashboard module — chỉ dùng
   chung `packages/shared-ui` và `packages/integration-store` qua npm workspace. Module vẫn chạy được
   độc lập (dev/test riêng).
+- **FR6:** Mỗi lượt gửi PHẢI kèm lịch sử hội thoại của phiên hiện tại (cửa sổ ngữ cảnh) để model
+  nhớ các lượt trước (xem §9 "Cửa sổ ngữ cảnh").
 
 ## 4. Non-Functional Requirements
 
@@ -64,6 +66,9 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
   module mà Shell không cần import internal của module.
 - **AC5:** Given chạy Unit test, when thực thi, then View và ViewModel (MVVM, D3 §6) được test
   tách biệt, đạt coverage ≥70%.
+- **AC6:** Given người dùng đã trao đổi ≥1 lượt, when gửi prompt tiếp theo, then request tới LLM
+  API chứa các lượt trước theo đúng thứ tự (user/assistant) rồi mới tới prompt mới; lượt lỗi/bị
+  ngắt không được đưa vào; lịch sử dài bị cắt từ lượt cũ nhất.
 
 ## 6. Edge Cases (cần rà soát ở bước Clarify)
 
@@ -96,6 +101,16 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   (không khóa ô nhập) — mỗi prompt tạo một message độc lập trong danh sách, phản hồi được gắn với
   đúng prompt theo thứ tự gọi API (FIFO); không cần hàng đợi phức tạp vì mock API trả lời nhanh
   trong PoC.
+- **Cửa sổ ngữ cảnh (T019):** `/api/chat` không giữ trạng thái — mỗi request tự mang lịch sử.
+  Client (`services/contextWindow.ts` → `buildHistory`) lấy các message của phiên hiện tại
+  (`user`; `agent` có `status: "sent"`, bỏ message lỗi/bị ngắt/rỗng), map `agent` → `assistant`, giữ
+  tối đa **20 message** và **12 000 ký tự** (cắt từ message cũ nhất, giữ đoạn cuối liền mạch), rồi gửi
+  `{ prompt, history }`. Proxy kiểm tra lại `history` (mảng, role `user|assistant`, content là string,
+  cùng giới hạn; sai → 400) rồi gửi Groq `messages = [...history, { role: "user", content: prompt }]`.
+  `history` tuỳ chọn (thiếu = hội thoại mới). Kết quả tool **không** nằm trong lịch sử (store chỉ có
+  `lastToolCall`, không có vòng gọi thứ hai); message chỉ-có-tool-call vào lịch sử với nội dung
+  "Đã gọi tool <tên>.". Lịch sử vẫn nằm trong state của ViewModel nên mất khi rời `/chat` (đúng
+  Exclusions: không lưu bền vững).
 - **Response streaming bị ngắt giữa chừng (network drop):** Hiển thị phần đã nhận được của message
   (partial content) kèm chỉ báo nhỏ "phản hồi bị ngắt" thay vì xoá mất nội dung đã stream — không
   tự động resume (ngoài phạm vi PoC).
