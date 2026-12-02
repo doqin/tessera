@@ -90,3 +90,5 @@ Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" và
       _(**Kiểm thật 2026-12-02** (Shell + Groq): chat → `/dashboard` → `/chat` bằng điều hướng
       client-side (marker `window.__marker` còn nguyên = không reload) → hội thoại còn đủ; hỏi "Mình
       tên gì và thích con gì?" → "Khang, thích mèo.")_
+- [ ] **T021** Nút "Cuộc trò chuyện mới" (xoá hội thoại + ngữ cảnh, bỏ qua phản hồi muộn của request
+      cũ qua `epoch`) (FR7, AC8).

@@ -43,6 +43,8 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
   độc lập (dev/test riêng).
 - **FR6:** Mỗi lượt gửi PHẢI kèm lịch sử hội thoại của phiên hiện tại (cửa sổ ngữ cảnh) để model
   nhớ các lượt trước (xem §9 "Cửa sổ ngữ cảnh").
+- **FR7:** Module PHẢI có nút "Cuộc trò chuyện mới" để xoá hội thoại hiện tại và bắt đầu lại với
+  ngữ cảnh trống (xem §9 "Cuộc trò chuyện mới").
 
 ## 4. Non-Functional Requirements
 
@@ -71,6 +73,9 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
   ngắt không được đưa vào; lịch sử dài bị cắt từ lượt cũ nhất.
 - **AC7:** Given đã có hội thoại ở `/chat`, when người dùng sang `/dashboard` rồi quay lại `/chat`
   (không tải lại trang), then danh sách message còn nguyên và prompt kế tiếp vẫn gửi kèm lịch sử.
+- **AC8:** Given đã có hội thoại, when bấm "Cuộc trò chuyện mới", then danh sách message trống
+  (hiện lại placeholder) và prompt kế tiếp được gửi không kèm lịch sử cũ; phản hồi của request còn
+  đang chạy lúc bấm không được chèn vào hội thoại mới.
 
 ## 6. Edge Cases (cần rà soát ở bước Clarify)
 
@@ -119,6 +124,12 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   store. Không ghi `localStorage`/`sessionStorage`: tải lại trang (F5) là phiên mới (đúng
   Exclusions: không lưu bền vững ngoài phiên hiện tại). Store không đưa vào `integration-store`
   vì lịch sử chat không phải dữ liệu liên module.
+- **Cuộc trò chuyện mới (T021):** nút ở đầu khung chat gọi `resetChatSession()` — xoá `messages`,
+  đặt `isSending=false` và tăng `epoch` của store. Mỗi lượt gửi ghi nhớ `epoch` lúc bắt đầu; nếu
+  `epoch` đã đổi (người dùng bấm "mới" khi request còn chạy) thì mọi cập nhật muộn của lượt đó
+  (delta, kết quả, lỗi, `lastToolCall`, cờ `isSending`) bị bỏ qua. Nút bị vô hiệu khi hội thoại
+  trống và không đang gửi. Không hỏi xác nhận (hội thoại không được lưu bền vững). `lastToolCall`
+  của Dashboard giữ nguyên — nó thuộc Integration Layer, không thuộc hội thoại.
 - **Response streaming bị ngắt giữa chừng (network drop):** Hiển thị phần đã nhận được của message
   (partial content) kèm chỉ báo nhỏ "phản hồi bị ngắt" thay vì xoá mất nội dung đã stream — không
   tự động resume (ngoài phạm vi PoC).
