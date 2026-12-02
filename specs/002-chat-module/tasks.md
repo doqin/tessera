@@ -71,3 +71,6 @@ Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" và
       `search_docs`. Model chỉ gọi tool mà không trả text → message "Đã gọi tool get_weather.".)_
 - [x] **T017** Coverage ≥70% cho toàn bộ `hooks/`+`services/` sau khi có logic thật (không chỉ
       mock). _(Đo sau T014–T016: statements 97.8%, branches 93.3%.)_
+- [ ] **T018** Tool thật client-side (Open-Meteo, Wikipedia, open.er-api.com, REST Countries,
+      dictionaryapi.dev) thay cho dữ liệu giả; đổi tên `search_docs` → `search_wikipedia`; thêm
+      `get_exchange_rate`, `get_country_info`, `define_word`. Lỗi tool → `result: { error }`.

@@ -1,6 +1,6 @@
 # Spec: Chat/Prompt Module (002-chat-module)
 
-- **Status:** Implemented (foundation, mock service) — remote Module Federation trên Next.js
+- **Status:** Implemented (foundation; tool thật từ T018) — remote Module Federation trên Next.js
   13.5.11, xem §11 và `specs/001-shell-app/spec.md` §11
 - **Liên quan:** UIT.SE.66-D3 §3–4 (Chat/Prompt module, luồng runtime), UIT.SE.66-D1 §4,
   UIT.SE.66-D2 (Tech Stack, AI integration)
@@ -47,7 +47,9 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
 - **NFR1–NFR6:** như spec Shell app — First Load <3s, điều hướng <300ms (không reload), Lighthouse
   ≥80, responsive, TS strict + lint pass, coverage ≥70% (xem `specs/001-shell-app/spec.md`).
 - **NFR7:** Không đưa dữ liệu cá nhân/nhạy cảm thật vào request gửi LLM API — chỉ dữ liệu mẫu
-  (NDA, constitution §5).
+  (NDA, constitution §5). Request của tool tới API công khai bên thứ ba (T018) chỉ chứa đối số do
+  model trích từ prompt (thành phố / từ khoá / mã tiền tệ / quốc gia / từ cần tra), không kèm dữ
+  liệu nào khác của người dùng.
 
 ## 5. Acceptance Criteria
 
@@ -98,11 +100,22 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   (partial content) kèm chỉ báo nhỏ "phản hồi bị ngắt" thay vì xoá mất nội dung đã stream — không
   tự động resume (ngoài phạm vi PoC).
 
-- **Tool-call thật (T016):** PoC định nghĩa 2 tool mẫu, chỉ trả dữ liệu giả (NFR7): `get_weather`
-  (`{ city: string }` → object `{ city, temperatureC, condition }`) và `search_docs`
-  (`{ query: string }` → mảng `{ title, snippet }`) — cố tình khác kiểu `result` (object/array) để
-  Dashboard hiển thị đủ kiểu dữ liệu (003 FR3). Proxy gửi `tools` tới Groq; `chatService` gom
-  `delta.tool_calls` của stream, chạy tool giả ngay trong module Chat rồi cập nhật `lastToolCall`
+- **Tool-call thật (T016, T018):** PoC định nghĩa 5 tool gọi **API công khai không cần key**, chạy
+  **ngay trong trình duyệt** (các API đều bật CORS), timeout 5s mỗi request. `result` cố tình
+  khác kiểu (object/array) để Dashboard hiển thị đủ kiểu dữ liệu (003 FR3):
+
+  | Tool | Tham số (bắt buộc: *) | API | `result` |
+  |---|---|---|---|
+  | `get_weather` | `city`* | Open-Meteo (geocoding + forecast) | `{ city, temperatureC, condition }` |
+  | `search_wikipedia` | `query`* | vi.wikipedia.org | `[{ title, snippet }]` |
+  | `get_exchange_rate` | `from`*, `to`*, `amount` | open.er-api.com | `{ from, to, rate, amount, converted, updatedAt }` |
+  | `get_country_info` | `country`* | restcountries.com | `{ name, officialName, capital, region, population, currencies[], languages[] }` |
+  | `define_word` | `word`* (tiếng Anh) | api.dictionaryapi.dev | `{ word, phonetic, meanings[{ partOfSpeech, definition }] }` |
+
+  `search_wikipedia` đổi tên từ `search_docs` (T016 ban đầu, dữ liệu giả). Lỗi tool (mạng, timeout,
+  không tìm thấy, HTTP không 2xx) **không** bỏ qua tool-call: vẫn ghi `lastToolCall` với
+  `result: { error: "<thông báo>" }` để Dashboard hiển thị. Proxy gửi `tools` tới Groq; `chatService` gom
+  `delta.tool_calls` của stream, chạy tool ngay trong module Chat rồi cập nhật `lastToolCall`
   (kèm `result`). Không gửi kết quả tool ngược lại cho model (không vòng gọi thứ hai) — ngoài phạm
   vi PoC; nếu model chỉ trả tool-call mà không có text, message agent hiển thị "Đã gọi tool <tên>".
   Tool lạ hoặc `arguments` không phải JSON object hợp lệ → bỏ qua, không ghi `lastToolCall`. Nhiều
