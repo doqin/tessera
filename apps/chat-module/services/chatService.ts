@@ -1,5 +1,6 @@
 import type { ToolCall } from "@tessera/integration-store";
 import type { Message } from "../types/chat";
+import type { HistoryEntry } from "./contextWindow";
 import { executeTool } from "./tools";
 
 export interface ChatServiceResponse {
@@ -8,6 +9,8 @@ export interface ChatServiceResponse {
 }
 
 export interface SendPromptOptions {
+  /** Các lượt trước của phiên (cửa sổ ngữ cảnh) gửi kèm để model nhớ hội thoại. */
+  history?: HistoryEntry[];
   /** Gọi mỗi khi nhận thêm một đoạn nội dung (streaming). */
   onDelta?: (delta: string) => void;
   signal?: AbortSignal;
@@ -104,20 +107,25 @@ export function describeToolResult(toolCall: ToolCall): string {
       return `${city} hiện ${temperatureC}°C${condition}.`;
     }
   }
+  if (result && typeof result === "object" && typeof result.error === "string") {
+    // Tên tool đặt trong backtick: MarkdownText sẽ không hiểu `_` trong `get_weather` là in nghiêng.
+    return `Tool \`${toolCall.name}\` lỗi: ${result.error}`;
+  }
   if (Array.isArray(toolCall.result)) {
     return `Tìm thấy ${toolCall.result.length} kết quả cho "${String(toolCall.params.query ?? "")}".`;
   }
-  return `Đã chạy ${toolCall.name}.`;
+  return `Đã chạy \`${toolCall.name}\`.`;
 }
 
 /**
- * Chạy tool mẫu cho tool-call cuối hợp lệ (store chỉ lưu `lastToolCall`). Tool lạ hoặc
+ * Chạy tool thật cho tool-call cuối hợp lệ (store chỉ lưu `lastToolCall`). Tool lạ hoặc
  * `arguments` không phải JSON object → bỏ qua (spec §9).
  */
-function resolveToolCall(
+async function resolveToolCall(
   pending: Map<number, PendingToolCall>,
   calledAt: string,
-): ToolCall | undefined {
+  signal?: AbortSignal,
+): Promise<ToolCall | undefined> {
   const entries = [...pending.entries()].sort(([a], [b]) => b - a).map(([, entry]) => entry);
   for (const entry of entries) {
     let params: unknown;
@@ -127,7 +135,7 @@ function resolveToolCall(
       continue;
     }
     if (typeof params !== "object" || params === null || Array.isArray(params)) continue;
-    const executed = executeTool(entry.name, params as Record<string, unknown>);
+    const executed = await executeTool(entry.name, params as Record<string, unknown>, { signal });
     if (!executed) continue;
     return {
       id: entry.id ?? createId(),
@@ -150,7 +158,7 @@ function resolveToolCall(
  */
 export async function sendPrompt(
   promptText: string,
-  { onDelta, signal, timeoutMs = REQUEST_TIMEOUT_MS }: SendPromptOptions = {},
+  { history, onDelta, signal, timeoutMs = REQUEST_TIMEOUT_MS }: SendPromptOptions = {},
 ): Promise<ChatServiceResponse> {
   const controller = new AbortController();
   let timedOut = false;
@@ -185,7 +193,7 @@ export async function sendPrompt(
       response = await fetch(CHAT_API_URL, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prompt: promptText }),
+        body: JSON.stringify({ prompt: promptText, history }),
         signal: controller.signal,
       });
     } catch (error) {
@@ -236,7 +244,7 @@ export async function sendPrompt(
   }
 
   const now = new Date().toISOString();
-  const toolCall = interrupted ? undefined : resolveToolCall(pendingToolCalls, now);
+  const toolCall = interrupted ? undefined : await resolveToolCall(pendingToolCalls, now, signal);
   // Model chỉ gọi tool mà không trả text: tránh bong bóng chat rỗng.
   const text = content || (toolCall ? describeToolResult(toolCall) : "");
 

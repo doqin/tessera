@@ -17,18 +17,22 @@ import DashboardModule from "../apps/dashboard-module/components/DashboardModule
 // chat-module, trả SSE kiểu Groq) — phần còn lại của luồng Chat → store → Dashboard chạy thật.
 function mockChatApi() {
   Object.assign(global, { TextDecoder });
-  global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+  global.fetch = jest.fn(async (url: unknown, init?: RequestInit) => {
+    // Tool search_wikipedia chạy client-side → chặn request ra Wikipedia thật.
+    if (String(url).includes("wikipedia.org")) {
+      return new Response(JSON.stringify({ query: { search: [{ title: "T", snippet: "S" }] } }));
+    }
     const { prompt } = JSON.parse(String(init?.body)) as { prompt: string };
     const sse = (delta: object, finish?: string) =>
       `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish ?? null }] })}\n\n`;
-    // Model gọi tool search_docs với query = prompt người dùng.
+    // Model gọi tool search_wikipedia với query = prompt người dùng.
     const encoded = new TextEncoder().encode(
       sse({
         tool_calls: [
           {
             index: 0,
             id: `call-${prompt}`,
-            function: { name: "search_docs", arguments: JSON.stringify({ query: prompt }) },
+            function: { name: "search_wikipedia", arguments: JSON.stringify({ query: prompt }) },
           },
         ],
       }) +
@@ -80,11 +84,11 @@ describe("Chat ⇄ Dashboard integration", () => {
     await user.click(screen.getByRole("button", { name: "Gửi" }));
 
     await waitFor(() => {
-      expect(within(dashboard).getAllByText("search_docs").length).toBeGreaterThan(0);
+      expect(within(dashboard).getAllByText("search_wikipedia").length).toBeGreaterThan(0);
     });
     expect(within(dashboard).getByText("query")).toBeInTheDocument();
     expect(within(dashboard).getByText("tìm tài liệu")).toBeInTheDocument();
-    expect(useIntegrationStore.getState().lastToolCall?.name).toBe("search_docs");
+    expect(useIntegrationStore.getState().lastToolCall?.name).toBe("search_wikipedia");
   });
 
   it("re-renders Dashboard with the latest tool call after a second prompt", async () => {

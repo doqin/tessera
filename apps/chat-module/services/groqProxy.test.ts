@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { MAX_HISTORY_MESSAGES } from "./contextWindow";
 import { MAX_PROMPT_LENGTH, handleChatRequest, handleOptions } from "./groqProxy";
 
 const post = (body: unknown) =>
@@ -49,6 +50,18 @@ describe("groqProxy", () => {
     ["blank prompt", { prompt: "  " }],
     ["non-string prompt", { prompt: 5 }],
     ["too-long prompt", { prompt: "a".repeat(MAX_PROMPT_LENGTH + 1) }],
+    ["non-array history", { prompt: "hi", history: "x" }],
+    ["history with a system role", { prompt: "hi", history: [{ role: "system", content: "x" }] }],
+    [
+      "oversized history",
+      {
+        prompt: "hi",
+        history: Array.from({ length: MAX_HISTORY_MESSAGES + 1 }, () => ({
+          role: "user",
+          content: "a",
+        })),
+      },
+    ],
   ])("returns 400 for %s", async (_name, body) => {
     const res = await handleChatRequest(post(body));
     expect(res.status).toBe(400);
@@ -72,7 +85,39 @@ describe("groqProxy", () => {
       tool_choice: "auto",
     });
     const sentTools = JSON.parse(init.body).tools as { function: { name: string } }[];
-    expect(sentTools.map((t) => t.function.name)).toEqual(["get_weather", "search_docs"]);
+    expect(sentTools.map((t) => t.function.name)).toEqual([
+      "get_weather",
+      "search_wikipedia",
+      "get_exchange_rate",
+      "get_crypto_price",
+      "define_word",
+    ]);
+  });
+
+  it("sends the history before the new prompt, in order", async () => {
+    fetchMock.mockResolvedValue(new Response("", { status: 200 }));
+    await handleChatRequest(
+      post({
+        prompt: "và Huế?",
+        history: [
+          { role: "user", content: "thời tiết Hà Nội?" },
+          { role: "assistant", content: "Đã gọi tool get_weather." },
+        ],
+      }),
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages).toEqual([
+      { role: "user", content: "thời tiết Hà Nội?" },
+      { role: "assistant", content: "Đã gọi tool get_weather." },
+      { role: "user", content: "và Huế?" },
+    ]);
+  });
+
+  it("treats a missing history as a new conversation", async () => {
+    fetchMock.mockResolvedValue(new Response("", { status: 200 }));
+    await handleChatRequest(post({ prompt: "x" }));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages).toEqual([
+      { role: "user", content: "x" },
+    ]);
   });
 
   it("honours GROQ_MODEL", async () => {

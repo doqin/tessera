@@ -33,6 +33,16 @@ describe("chatService.sendPrompt", () => {
     expect(JSON.parse(init.body)).toEqual({ prompt: "xin chào" });
   });
 
+  it("sends the conversation history along with the prompt", async () => {
+    fetchMock.mockResolvedValue(sseResponse([DONE]));
+    const history = [
+      { role: "user" as const, content: "a" },
+      { role: "assistant" as const, content: "b" },
+    ];
+    await sendPrompt("c", { history });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ prompt: "c", history });
+  });
+
   it("accumulates streamed deltas into the final agent message and reports each chunk", async () => {
     fetchMock.mockResolvedValue(
       sseResponse([delta("Xin "), delta("chào"), delta(null), "data: [DONE]\n\n"]),
@@ -71,77 +81,152 @@ describe("chatService.sendPrompt", () => {
     expect(first.message.id).not.toBe(second.message.id);
   });
 
-  describe("tool calls (T016)", () => {
+  describe("tool calls (T016, T018)", () => {
     const toolDelta = (tc: object) =>
       `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [tc] } }] })}\n\n`;
     const finish = `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\n`;
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    const wikiHits = { query: { search: [{ title: "MF", snippet: "Micro <b>frontend</b>" }] } };
 
-    it("assembles a tool call from streamed fragments and runs the sample tool", async () => {
-      fetchMock.mockResolvedValue(
-        sseResponse([
-          toolDelta({ index: 0, id: "call_1", function: { name: "get_weather", arguments: "" } }),
-          toolDelta({ index: 0, function: { arguments: '{"city":' } }),
-          toolDelta({ index: 0, function: { arguments: '"Huế"}' } }),
-          finish,
-          DONE,
-        ]),
+    /** `/api/chat` → SSE; host của tool → `tools[host]` (mặc định 404). */
+    const routeFetch = (sse: () => Response, tools: Record<string, () => Response> = {}) =>
+      fetchMock.mockImplementation(async (url: string) => {
+        const { hostname, pathname } = new URL(url);
+        if (pathname === "/api/chat") return sse();
+        return tools[hostname]?.() ?? json({}, 404);
+      });
+
+    it("assembles a tool call from streamed fragments and runs the real tool", async () => {
+      routeFetch(
+        () =>
+          sseResponse([
+            toolDelta({ index: 0, id: "call_1", function: { name: "get_weather", arguments: "" } }),
+            toolDelta({ index: 0, function: { arguments: '{"city":' } }),
+            toolDelta({ index: 0, function: { arguments: '"Huế"}' } }),
+            finish,
+            DONE,
+          ]),
+        {
+          "geocoding-api.open-meteo.com": () =>
+            json({ results: [{ name: "Huế", latitude: 16.46, longitude: 107.59 }] }),
+          "api.open-meteo.com": () => json({ current: { temperature_2m: 27.5, weather_code: 3 } }),
+        },
       );
       const { message, toolCall } = await sendPrompt("thời tiết Huế?");
       expect(toolCall).toMatchObject({
         id: "call_1",
         name: "get_weather",
         params: { city: "Huế" },
-        result: { city: "Huế", temperatureC: 28, condition: "Nhiều mây" },
+        result: { city: "Huế", temperatureC: 27.5, condition: "Nhiều mây" },
       });
-      expect(message).toMatchObject({ status: "sent", content: "Huế hiện 28°C, nhiều mây." });
+      expect(message).toMatchObject({ status: "sent", content: "Huế hiện 27.5°C, nhiều mây." });
+    });
+
+    it("names the tool in backticks when there is no better summary", async () => {
+      routeFetch(
+        () =>
+          sseResponse([
+            toolDelta({
+              index: 0,
+              function: { name: "get_exchange_rate", arguments: '{"from":"usd","to":"vnd"}' },
+            }),
+            finish,
+          ]),
+        {
+          "open.er-api.com": () =>
+            json({ result: "success", time_last_update_utc: "x", rates: { VND: 25000 } }),
+        },
+      );
+      const { message } = await sendPrompt("hi");
+      expect(message.content).toBe("Đã chạy `get_exchange_rate`.");
+    });
+
+    it("summarises a failed tool in the placeholder message instead of claiming success", async () => {
+      routeFetch(
+        () =>
+          sseResponse([
+            toolDelta({
+              index: 0,
+              function: { name: "define_word", arguments: '{"word":"zzzz"}' },
+            }),
+            finish,
+          ]),
+        { "api.dictionaryapi.dev": () => json({}, 404) },
+      );
+      const { message } = await sendPrompt("hi");
+      expect(message.content).toBe("Tool `define_word` lỗi: Dịch vụ ngoài lỗi (404).");
     });
 
     it("keeps the model text and uses the last valid call when there are several", async () => {
-      fetchMock.mockResolvedValue(
-        sseResponse([
-          delta("Để mình tìm."),
-          toolDelta({
-            index: 0,
-            id: "a",
-            function: { name: "get_weather", arguments: '{"city":"X"}' },
-          }),
-          toolDelta({
-            index: 1,
-            id: "b",
-            function: { name: "search_docs", arguments: '{"query":"mf"}' },
-          }),
-          finish,
-        ]),
+      routeFetch(
+        () =>
+          sseResponse([
+            delta("Để mình tìm."),
+            toolDelta({
+              index: 0,
+              id: "a",
+              function: { name: "get_weather", arguments: '{"city":"X"}' },
+            }),
+            toolDelta({
+              index: 1,
+              id: "b",
+              function: { name: "search_wikipedia", arguments: '{"query":"mf"}' },
+            }),
+            finish,
+          ]),
+        { "vi.wikipedia.org": () => json(wikiHits) },
       );
       const { message, toolCall } = await sendPrompt("hi");
       expect(message.content).toBe("Để mình tìm.");
-      expect(toolCall).toMatchObject({ id: "b", name: "search_docs", params: { query: "mf" } });
-      expect(Array.isArray(toolCall?.result)).toBe(true);
+      expect(toolCall).toMatchObject({
+        id: "b",
+        name: "search_wikipedia",
+        params: { query: "mf" },
+        result: [{ title: "MF", snippet: "Micro frontend" }],
+      });
+    });
+
+    it("still records the tool call with an error result when the tool API fails", async () => {
+      routeFetch(
+        () =>
+          sseResponse([
+            toolDelta({
+              index: 0,
+              function: { name: "search_wikipedia", arguments: '{"query":"x"}' },
+            }),
+            finish,
+          ]),
+        { "vi.wikipedia.org": () => json({}, 500) },
+      );
+      const { message, toolCall } = await sendPrompt("hi");
+      expect(toolCall?.result).toEqual({ error: expect.stringContaining("500") });
+      expect(message.status).toBe("sent");
     });
 
     it.each([
       ["unknown tool", { name: "rm_rf", arguments: "{}" }],
+      ["the retired search_docs tool", { name: "search_docs", arguments: '{"query":"x"}' }],
       ["invalid JSON arguments", { name: "get_weather", arguments: "{city" }],
       ["non-object arguments", { name: "get_weather", arguments: "[1]" }],
     ])("ignores a tool call with %s", async (_name, fn) => {
-      fetchMock.mockResolvedValue(
-        sseResponse([delta("ok"), toolDelta({ index: 0, function: fn }), finish]),
-      );
+      routeFetch(() => sseResponse([delta("ok"), toolDelta({ index: 0, function: fn }), finish]));
       const { toolCall } = await sendPrompt("hi");
       expect(toolCall).toBeUndefined();
     });
 
     it("falls back to empty params and a generated id when arguments/id are missing", async () => {
-      fetchMock.mockResolvedValue(
-        sseResponse([toolDelta({ function: { name: "get_weather" } }), finish]),
-      );
+      routeFetch(() => sseResponse([toolDelta({ function: { name: "get_weather" } }), finish]));
       const { toolCall } = await sendPrompt("hi");
       expect(toolCall?.params).toEqual({});
       expect(toolCall?.id).toBeTruthy();
     });
 
     it("does not report a tool call when the stream was interrupted", async () => {
-      fetchMock.mockResolvedValue(
+      routeFetch(() =>
         sseResponse([
           delta("dở"),
           toolDelta({ index: 0, function: { name: "get_weather", arguments: '{"city":"X"}' } }),

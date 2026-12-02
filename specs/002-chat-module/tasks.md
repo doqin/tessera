@@ -71,3 +71,17 @@ Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" và
       `search_docs`. Model chỉ gọi tool mà không trả text → message "Đã gọi tool get_weather.".)_
 - [x] **T017** Coverage ≥70% cho toàn bộ `hooks/`+`services/` sau khi có logic thật (không chỉ
       mock). _(Đo sau T014–T016: statements 97.8%, branches 93.3%.)_
+- [x] **T018** Tool thật client-side (Open-Meteo, Wikipedia, open.er-api.com, CoinGecko,
+      dictionaryapi.dev) thay cho dữ liệu giả; đổi tên `search_docs` → `search_wikipedia`; thêm
+      `get_exchange_rate`, `get_crypto_price`, `define_word`. Lỗi tool → `result: { error }`.
+      _(**Kiểm thật 2026-12-02** (Groq + dev servers, trình duyệt): `get_weather` Đà Nẵng → 25,4 °C
+      "Mưa phùn"; `get_exchange_rate` 100 USD→VND → rate 25971,16, converted 2597115,76;
+      `search_wikipedia` "micro frontend" → danh sách bài thật; `define_word` serendipity → phonetic +
+      nghĩa; `get_crypto_price` bitcoin → 59729 USD (+0,6%); thành phố "zzzzqq" → `result.error`
+      "Không tìm thấy…". `restcountries.com` **không bật CORS** (request bị chặn) nên `get_country_info`
+      bị thay bằng `get_crypto_price` (CoinGecko, có CORS).)_
+- [x] **T019** Cửa sổ ngữ cảnh: client gửi `history` (tối đa 20 message / 12 000 ký tự), proxy
+      validate và đưa vào `messages` của Groq (FR8, AC9).
+      _(**Kiểm thật 2026-12-02** (Groq + dev servers): "Tên mình là Khang, mình thích mèo" → "ok";
+      lượt sau "Mình tên gì và thích con gì?" → "Bạn tên Khang, thích mèo." Proxy trả 400 cho
+      `history` không hợp lệ.)_

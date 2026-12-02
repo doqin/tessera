@@ -58,7 +58,7 @@ shared: ... })`. Cùng nền tảng/phiên bản/workaround với Shell (Next.js
 ### 3.1 Tool-call (T016)
 
 - `services/tools.ts`: `TOOL_DEFINITIONS` (OpenAI/Groq `tools` shape) + `executeTool(name, params)`
-  trả dữ liệu giả cho `get_weather`, `search_docs` (xem spec §9). Dùng chung bởi proxy (gửi
+  gọi API công khai thật (async) cho `get_weather`, `search_wikipedia`, `get_exchange_rate`, `get_crypto_price`, `define_word` (xem spec §9). Dùng chung bởi proxy (gửi
   `tools`) và `chatService` (chạy tool).
 - `groqProxy.ts` thêm `tools` + `tool_choice: "auto"` vào request tới Groq.
 - `chatService.ts` gom `delta.tool_calls[index]` (id, `function.name`, `function.arguments` theo

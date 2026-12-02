@@ -228,6 +228,98 @@ describe("useChatViewModel", () => {
     expect(sendPromptMock).toHaveBeenLastCalledWith("hỏi lại", expect.anything());
   });
 
+  it("sends earlier sent messages as history, excluding errors and the new prompt (T019)", async () => {
+    const reply = (content: string) => ({
+      message: {
+        id: "x",
+        role: "agent" as const,
+        content,
+        status: "sent" as const,
+        createdAt: "now",
+      },
+    });
+    sendPromptMock
+      .mockResolvedValueOnce(reply("one"))
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce(reply("three"));
+    const { result } = renderHook(() => useChatViewModel());
+
+    await act(async () => {
+      await result.current.submitPrompt("q1");
+    });
+    expect(sendPromptMock.mock.calls[0][1]?.history).toEqual([]);
+
+    await act(async () => {
+      await result.current.submitPrompt("q2");
+    });
+    expect(sendPromptMock.mock.calls[1][1]?.history).toEqual([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "one" },
+    ]);
+
+    await act(async () => {
+      await result.current.submitPrompt("q3");
+    });
+    expect(sendPromptMock.mock.calls[2][1]?.history).toEqual([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "one" },
+      { role: "user", content: "q2" },
+    ]);
+  });
+
+  it("regenerate sends only the turns before the re-run prompt as history (T019)", async () => {
+    const reply = (id: string, content: string) => ({
+      message: {
+        id,
+        role: "agent" as const,
+        content,
+        status: "sent" as const,
+        createdAt: "now",
+      },
+    });
+    sendPromptMock
+      .mockResolvedValueOnce(reply("a1", "một"))
+      .mockResolvedValueOnce(reply("a2", "hai"))
+      .mockResolvedValueOnce(reply("a3", "hai lại"));
+    const { result } = renderHook(() => useChatViewModel());
+    await act(async () => {
+      await result.current.submitPrompt("q1");
+    });
+    await act(async () => {
+      await result.current.submitPrompt("q2");
+    });
+    const secondReplyId = result.current.messages[3]?.id ?? "";
+
+    await act(async () => {
+      result.current.regenerate(secondReplyId);
+    });
+    await waitFor(() => expect(sendPromptMock).toHaveBeenCalledTimes(3));
+    expect(sendPromptMock.mock.calls[2][0]).toBe("q2");
+    expect(sendPromptMock.mock.calls[2][1]?.history).toEqual([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "một" },
+    ]);
+  });
+
+  it("marks a tool call whose result is { error } as failed", async () => {
+    sendPromptMock.mockResolvedValue({
+      message: { id: "a1", role: "agent", content: "lỗi", status: "sent", createdAt: "now" },
+      toolCall: {
+        id: "t1",
+        name: "define_word",
+        params: { word: "zzzz" },
+        result: { error: "Dịch vụ ngoài lỗi (404)." },
+        calledAt: "now",
+      },
+    });
+    const { result } = renderHook(() => useChatViewModel());
+    await act(async () => {
+      await result.current.submitPrompt("nghĩa của zzzz");
+    });
+    expect(result.current.messages[1]).toMatchObject({ toolStatus: "error" });
+    expect(useIntegrationStore.getState().lastToolCall).toMatchObject({ status: "error" });
+  });
+
   it("retry resends the prompt of an errored reply", async () => {
     sendPromptMock.mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce({
       message: { id: "a1", role: "agent", content: "đã trả lời", status: "sent", createdAt: "now" },

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIntegrationStore } from "@tessera/integration-store";
 import { sendPrompt } from "../services/chatService";
+import { buildHistory } from "../services/contextWindow";
 import type { Message } from "../types/chat";
 
 function createId(): string {
@@ -39,15 +40,34 @@ export interface ChatViewModel {
   clearConversation: () => void;
 }
 
-/** Nội dung prompt người dùng đứng ngay trước message có id cho trước. */
-function promptBefore(messages: Message[], messageId: string): string | null {
+/**
+ * Prompt người dùng đứng ngay trước message có id cho trước, kèm các message đứng trước prompt đó
+ * (`prior` — ngữ cảnh gửi cho model khi chạy lại, không gồm chính prompt).
+ */
+function promptBefore(
+  messages: Message[],
+  messageId: string,
+): { prompt: string; prior: Message[] } | null {
   const index = messages.findIndex((message) => message.id === messageId);
   if (index < 0) return null;
   for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
     const candidate = messages[cursor];
-    if (candidate?.role === "user") return candidate.content;
+    if (candidate?.role === "user") {
+      return { prompt: candidate.content, prior: messages.slice(0, cursor) };
+    }
   }
   return null;
+}
+
+/** Tool lỗi (mạng, timeout, không tìm thấy) trả `{ error }` thay vì throw (spec 002 §9, T018). */
+function isToolError(result: unknown): boolean {
+  if (result instanceof Error) return true;
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    !Array.isArray(result) &&
+    typeof (result as { error?: unknown }).error === "string"
+  );
 }
 
 export function useChatViewModel(): ChatViewModel {
@@ -81,9 +101,11 @@ export function useChatViewModel(): ChatViewModel {
   );
 
   const runPrompt = useCallback(
-    async (promptText: string, appendUser: boolean) => {
+    async (promptText: string, appendUser: boolean, context: Message[]) => {
       const trimmed = promptText.trim();
       if (!trimmed) return;
+      // Cửa sổ ngữ cảnh (T019): các lượt trước, không gồm prompt đang gửi.
+      const history = buildHistory(context);
 
       const userMessage: Message = {
         id: createId(),
@@ -106,6 +128,7 @@ export function useChatViewModel(): ChatViewModel {
 
       try {
         const { message, toolCall } = await sendPrompt(trimmed, {
+          history,
           signal: controller.signal,
           onDelta: (delta) => {
             streamed += delta;
@@ -128,14 +151,14 @@ export function useChatViewModel(): ChatViewModel {
             toolName: toolCall?.name,
             durationMs,
             toolResult: toolCall?.result,
-            toolStatus: toolCall ? "success" : undefined,
+            toolStatus: toolCall ? (isToolError(toolCall.result) ? "error" : "success") : undefined,
           }),
         );
         if (toolCall) {
           setLastToolCall({
             ...toolCall,
             durationMs,
-            status: toolCall.result instanceof Error ? "error" : "success",
+            status: isToolError(toolCall.result) ? "error" : "success",
           });
         }
       } catch (error) {
@@ -182,7 +205,7 @@ export function useChatViewModel(): ChatViewModel {
 
   const submitPrompt = useCallback(
     async (promptText: string) => {
-      await runPrompt(promptText, true);
+      await runPrompt(promptText, true, latestMessages.current);
     },
     [runPrompt],
   );
@@ -193,20 +216,20 @@ export function useChatViewModel(): ChatViewModel {
 
   const regenerate = useCallback(
     (messageId: string) => {
-      const prompt = promptBefore(messages, messageId);
-      if (!prompt) return;
+      const found = promptBefore(messages, messageId);
+      if (!found) return;
       setMessages((prev) => prev.filter((message) => message.id !== messageId));
-      void runPrompt(prompt, false);
+      void runPrompt(found.prompt, false, found.prior);
     },
     [messages, runPrompt],
   );
 
   const retry = useCallback(
     (messageId: string) => {
-      const prompt = promptBefore(messages, messageId);
-      if (!prompt) return;
+      const found = promptBefore(messages, messageId);
+      if (!found) return;
       setMessages((prev) => prev.filter((message) => message.id !== messageId));
-      void runPrompt(prompt, false);
+      void runPrompt(found.prompt, false, found.prior);
     },
     [messages, runPrompt],
   );

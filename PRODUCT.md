@@ -37,8 +37,9 @@ qua ranh giới Module Federation.
   trong `.env.local`, không bao giờ xuống trình duyệt.
 - Được đánh giá trong một buổi thuyết trình trên laptop/máy chiếu, và đọc lại sau đó qua báo cáo +
   repo (specs, tasks, findings).
-- Hai tool mẫu cố định: `get_weather`, `search_docs` — kết quả giả, khác kiểu dữ liệu để Dashboard
-  chứng minh hiển thị object lẫn array.
+- Năm tool gọi API công khai không cần key (chạy trong trình duyệt): `get_weather`, `search_wikipedia`,
+  `get_exchange_rate`, `get_crypto_price`, `define_word` — khác kiểu dữ liệu để Dashboard chứng minh
+  hiển thị object lẫn array.
 
 ## Capabilities and Constraints
 

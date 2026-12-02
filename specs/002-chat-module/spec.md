@@ -1,7 +1,7 @@
 # Spec: Chat/Prompt Module (002-chat-module)
 
 - **Status:** Implemented — remote Module Federation trên Next.js 13.5.11, stream thật qua Groq
-  proxy, 2 tool mẫu; UX trình diễn theo `specs/004-ui-ux-redesign/spec.md` (xem §11 và
+  proxy, 5 tool thật (T018); UX trình diễn theo `specs/004-ui-ux-redesign/spec.md` (xem §11 và
   `specs/001-shell-app/spec.md` §11)
 - **Liên quan:** UIT.SE.66-D3 §3–4 (Chat/Prompt module, luồng runtime), UIT.SE.66-D1 §4,
   UIT.SE.66-D2 (Tech Stack, AI integration)
@@ -49,13 +49,17 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
 - **FR7 (004, sửa sau critique):** Transcript PHẢI sống sót khi remote bị unmount (điều hướng sang
   route khác rồi quay lại), bằng cách giữ `chatTranscript` trong Integration Layer; PHẢI có hành động
   "Cuộc trò chuyện mới" để xoá transcript một cách chủ động.
+- **FR8 (T019):** Mỗi lượt gửi PHẢI kèm lịch sử hội thoại của phiên hiện tại (cửa sổ ngữ cảnh) để
+  model nhớ các lượt trước (xem §9 "Cửa sổ ngữ cảnh").
 
 ## 4. Non-Functional Requirements
 
 - **NFR1–NFR6:** như spec Shell app — First Load <3s, điều hướng <300ms (không reload), Lighthouse
   ≥80, responsive, TS strict + lint pass, coverage ≥70% (xem `specs/001-shell-app/spec.md`).
 - **NFR7:** Không đưa dữ liệu cá nhân/nhạy cảm thật vào request gửi LLM API — chỉ dữ liệu mẫu
-  (NDA, constitution §5).
+  (NDA, constitution §5). Request của tool tới API công khai bên thứ ba (T018) chỉ chứa đối số do
+  model trích từ prompt (thành phố / từ khoá / mã tiền tệ / quốc gia / từ cần tra), không kèm dữ
+  liệu nào khác của người dùng.
 
 ## 5. Acceptance Criteria
 
@@ -76,6 +80,9 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
   và không thấy ký tự đánh dấu thô.
 - **AC8 (004):** Given đang stream, when người dùng bấm Dừng, then phần đã nhận được giữ lại với
   trạng thái "bị ngắt" và không ghi `lastToolCall` cho lượt đó.
+- **AC9 (T019):** Given người dùng đã trao đổi ≥1 lượt, when gửi prompt tiếp theo (hoặc tạo lại/thử
+  lại), then request tới LLM API chứa các lượt trước theo đúng thứ tự (user/assistant) rồi mới tới
+  prompt mới; lượt lỗi/bị ngắt không được đưa vào; lịch sử dài bị cắt từ lượt cũ nhất.
 
 ## 6. Edge Cases (cần rà soát ở bước Clarify)
 
@@ -108,6 +115,17 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   (không khóa ô nhập) — mỗi prompt tạo một message độc lập trong danh sách, phản hồi được gắn với
   đúng prompt theo thứ tự gọi API (FIFO); không cần hàng đợi phức tạp vì mock API trả lời nhanh
   trong PoC.
+- **Cửa sổ ngữ cảnh (T019):** `/api/chat` không giữ trạng thái — mỗi request tự mang lịch sử.
+  Client (`services/contextWindow.ts` → `buildHistory`) lấy các message của phiên hiện tại
+  (`user`; `agent` có `status: "sent"`, bỏ message lỗi/bị ngắt/rỗng), map `agent` → `assistant`, giữ
+  tối đa **20 message** và **12 000 ký tự** (cắt từ message cũ nhất, giữ đoạn cuối liền mạch), rồi gửi
+  `{ prompt, history }`. Proxy kiểm tra lại `history` (mảng, role `user|assistant`, content là string,
+  cùng giới hạn; sai → 400) rồi gửi Groq `messages = [...history, { role: "user", content: prompt }]`.
+  `history` tuỳ chọn (thiếu = hội thoại mới). Kết quả tool **không** nằm trong lịch sử (store chỉ có
+  `lastToolCall`, không có vòng gọi thứ hai); message chỉ-có-tool-call vào lịch sử với câu tóm tắt
+  `describeToolResult` (vd. "Huế hiện 27.5°C, nhiều mây."; tool lỗi → "Tool <tên> lỗi: …"). Khi tạo lại/thử lại một lượt, lịch sử chỉ gồm các message đứng trước prompt
+  đó (không lặp lại chính prompt). Transcript được giữ qua điều hướng bởi `chatTranscript` (004), nên
+  ngữ cảnh cũng còn nguyên khi quay lại `/chat`; "Cuộc trò chuyện mới" xoá cả hai.
 - **Response streaming bị ngắt giữa chừng (network drop):** Hiển thị phần đã nhận được của message
   (partial content) kèm chỉ báo nhỏ "phản hồi bị ngắt" thay vì xoá mất nội dung đã stream — không
   tự động resume (ngoài phạm vi PoC).
@@ -118,11 +136,22 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   phục ở lần mount sau; "Cuộc trò chuyện mới" xoá cả hai nơi. Không phải lịch sử bền vững — vẫn nằm
   trong phiên và localStorage của trình duyệt (Exclusions của spec không đổi).
 
-- **Tool-call thật (T016):** PoC định nghĩa 2 tool mẫu, chỉ trả dữ liệu giả (NFR7): `get_weather`
-  (`{ city: string }` → object `{ city, temperatureC, condition }`) và `search_docs`
-  (`{ query: string }` → mảng `{ title, snippet }`) — cố tình khác kiểu `result` (object/array) để
-  Dashboard hiển thị đủ kiểu dữ liệu (003 FR3). Proxy gửi `tools` tới Groq; `chatService` gom
-  `delta.tool_calls` của stream, chạy tool giả ngay trong module Chat rồi cập nhật `lastToolCall`
+- **Tool-call thật (T016, T018):** PoC định nghĩa 5 tool gọi **API công khai không cần key**, chạy
+  **ngay trong trình duyệt** (các API đều bật CORS), timeout 5s mỗi request. `result` cố tình
+  khác kiểu (object/array) để Dashboard hiển thị đủ kiểu dữ liệu (003 FR3):
+
+  | Tool                | Tham số (bắt buộc: in đậm)     | API                               | `result`                                                     |
+  | ------------------- | ------------------------------ | --------------------------------- | ------------------------------------------------------------ |
+  | `get_weather`       | **`city`**                     | Open-Meteo (geocoding + forecast) | `{ city, temperatureC, condition }`                          |
+  | `search_wikipedia`  | **`query`**                    | vi.wikipedia.org                  | `[{ title, snippet }]`                                       |
+  | `get_exchange_rate` | **`from`**, **`to`**, `amount` | open.er-api.com                   | `{ from, to, rate, amount, converted, updatedAt }`           |
+  | `get_crypto_price`  | **`coin`**, `currency`         | api.coingecko.com                 | `{ coin, currency, price, change24hPercent }`                |
+  | `define_word`       | **`word`** (tiếng Anh)         | api.dictionaryapi.dev             | `{ word, phonetic, meanings[{ partOfSpeech, definition }] }` |
+
+  `search_wikipedia` đổi tên từ `search_docs` (T016 ban đầu, dữ liệu giả). Lỗi tool (mạng, timeout,
+  không tìm thấy, HTTP không 2xx) **không** bỏ qua tool-call: vẫn ghi `lastToolCall` với
+  `result: { error: "<thông báo>" }` để Dashboard hiển thị. Proxy gửi `tools` tới Groq; `chatService` gom
+  `delta.tool_calls` của stream, chạy tool ngay trong module Chat rồi cập nhật `lastToolCall`
   (kèm `result`). Không gửi kết quả tool ngược lại cho model (không vòng gọi thứ hai) — ngoài phạm
   vi PoC; nếu model chỉ trả tool-call mà không có text, message agent hiển thị "Đã gọi tool <tên>".
   Tool lạ hoặc `arguments` không phải JSON object hợp lệ → bỏ qua, không ghi `lastToolCall`. Nhiều

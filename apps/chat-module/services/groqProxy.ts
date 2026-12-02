@@ -3,6 +3,7 @@
  * `/chat/completions` với `stream: true`, giữ `GROQ_API_KEY` ở phía server (code của remote chạy
  * trong trình duyệt của Shell nên không được chứa key). Tách khỏi `route.ts` để unit test được.
  */
+import { parseHistory } from "./contextWindow";
 import { TOOL_DEFINITIONS } from "./tools";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
@@ -35,8 +36,12 @@ export async function handleChatRequest(request: Request): Promise<Response> {
   if (!apiKey) return jsonError(500, "Server chưa cấu hình GROQ_API_KEY.");
 
   let prompt: unknown;
+  let rawHistory: unknown;
   try {
-    ({ prompt } = (await request.json()) as { prompt?: unknown });
+    ({ prompt, history: rawHistory } = (await request.json()) as {
+      prompt?: unknown;
+      history?: unknown;
+    });
   } catch {
     return jsonError(400, "Body phải là JSON.");
   }
@@ -47,6 +52,9 @@ export async function handleChatRequest(request: Request): Promise<Response> {
     return jsonError(400, `Prompt vượt quá ${MAX_PROMPT_LENGTH} ký tự.`);
   }
 
+  const history = parseHistory(rawHistory);
+  if (!history) return jsonError(400, "history không hợp lệ.");
+
   let upstream: Response;
   try {
     upstream = await fetch(GROQ_URL, {
@@ -54,7 +62,7 @@ export async function handleChatRequest(request: Request): Promise<Response> {
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: process.env.GROQ_MODEL ?? DEFAULT_MODEL,
-        messages: [{ role: "user", content: prompt }],
+        messages: [...history, { role: "user", content: prompt }],
         stream: true,
         tools: TOOL_DEFINITIONS,
         tool_choice: "auto",

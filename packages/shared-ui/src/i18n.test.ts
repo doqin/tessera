@@ -70,7 +70,7 @@ describe("i18n", () => {
       // Tên tool là định danh kỹ thuật, không phải chuỗi cần dịch.
       const words =
         value
-          .replace(/get_weather|search_docs/g, "")
+          .replace(/get_weather|search_wikipedia/g, "")
           .toLowerCase()
           .match(/[a-z]+/g) ?? [];
       for (const word of words) {
