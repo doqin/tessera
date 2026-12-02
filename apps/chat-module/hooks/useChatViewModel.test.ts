@@ -126,6 +126,95 @@ describe("useChatViewModel", () => {
     expect(result.current.messages[1].id).toBe(streamingId);
   });
 
+  it("shows each step of a tool chain as its own message and records every tool call", async () => {
+    const step = {
+      message: {
+        id: "s",
+        role: "agent" as const,
+        content: "Để mình tra.",
+        status: "sent" as const,
+        createdAt: "now",
+      },
+      toolCall: {
+        id: "t1",
+        name: "define_word",
+        params: { word: "store" },
+        result: { word: "store" },
+        calledAt: "now",
+      },
+    };
+    sendPromptMock.mockImplementation(async (_prompt, options) => {
+      options?.onDelta?.("Để mình tra.");
+      options?.onStep?.(step);
+      options?.onDelta?.("Store là kho.");
+      return {
+        message: {
+          id: "f",
+          role: "agent",
+          content: "Store là kho.",
+          status: "sent",
+          createdAt: "now",
+        },
+      };
+    });
+    const { result } = renderHook(() => useChatViewModel());
+
+    await act(async () => {
+      await result.current.submitPrompt("giải thích store");
+    });
+
+    const [user, first, second] = result.current.messages;
+    expect(result.current.messages).toHaveLength(3);
+    expect(user).toMatchObject({ role: "user" });
+    expect(first).toMatchObject({
+      content: "Để mình tra.",
+      toolName: "define_word",
+      toolStatus: "success",
+      toolResult: { word: "store" },
+    });
+    expect(second).toMatchObject({ role: "agent", content: "Store là kho.", toolName: undefined });
+    expect(first?.id).not.toBe(second?.id);
+    expect(useIntegrationStore.getState().lastToolCall).toMatchObject({
+      id: "t1",
+      status: "success",
+    });
+    expect(result.current.streamingId).toBeNull();
+  });
+
+  it("keeps finished steps and marks only the in-flight step interrupted when stopped mid-chain", async () => {
+    sendPromptMock.mockImplementation(async (_prompt, options) => {
+      options?.onDelta?.("Bước 1");
+      options?.onStep?.({
+        message: { id: "s", role: "agent", content: "Bước 1", status: "sent", createdAt: "now" },
+        toolCall: { id: "t1", name: "define_word", params: {}, result: {}, calledAt: "now" },
+      });
+      options?.onDelta?.("Bước 2 dở");
+      throw new Error("aborted");
+    });
+    const { result } = renderHook(() => useChatViewModel());
+    // Giả lập người dùng bấm Dừng: huỷ signal trước khi sendPrompt ném lỗi.
+    sendPromptMock.mockImplementationOnce(async (_prompt, options) => {
+      options?.onDelta?.("Bước 1");
+      options?.onStep?.({
+        message: { id: "s", role: "agent", content: "Bước 1", status: "sent", createdAt: "now" },
+        toolCall: { id: "t1", name: "define_word", params: {}, result: {}, calledAt: "now" },
+      });
+      options?.onDelta?.("Bước 2 dở");
+      result.current.stop();
+      throw new Error("aborted");
+    });
+
+    await act(async () => {
+      await result.current.submitPrompt("hi");
+    });
+
+    expect(result.current.messages.map((m) => [m.content, m.status])).toEqual([
+      ["hi", "sent"],
+      ["Bước 1", "sent"],
+      ["Bước 2 dở", "interrupted"],
+    ]);
+  });
+
   it("keeps the partial agent message with interrupted status and skips the store update", async () => {
     sendPromptMock.mockImplementation(async (_prompt, options) => {
       options?.onDelta?.("một phần");

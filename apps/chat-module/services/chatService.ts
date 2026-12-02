@@ -1,6 +1,13 @@
 import type { ToolCall } from "@tessera/integration-store";
 import type { Message } from "../types/chat";
 import type { HistoryEntry } from "./contextWindow";
+import {
+  MAX_CALLS_PER_ROUND,
+  MAX_TOOL_ROUNDS,
+  serializeToolResult,
+  type ToolRound,
+  type ToolRoundCall,
+} from "./toolRounds";
 import { executeTool } from "./tools";
 
 export interface ChatServiceResponse {
@@ -13,6 +20,12 @@ export interface SendPromptOptions {
   history?: HistoryEntry[];
   /** Gọi mỗi khi nhận thêm một đoạn nội dung (streaming). */
   onDelta?: (delta: string) => void;
+  /**
+   * Gọi khi một bước trung gian kết thúc bằng tool-call đã chạy và model còn được hỏi tiếp
+   * (chuỗi phản hồi). Sau đó `onDelta` bắt đầu stream message kế tiếp; message cuối cùng là giá
+   * trị `sendPrompt` trả về, không đi qua `onStep`.
+   */
+  onStep?: (step: ChatServiceResponse) => void;
   signal?: AbortSignal;
   /** Thời gian chờ tối đa không có dữ liệu mới (ms). Mặc định 15s (Clarify §9). */
   timeoutMs?: number;
@@ -117,49 +130,125 @@ export function describeToolResult(toolCall: ToolCall): string {
   return `Đã chạy \`${toolCall.name}\`.`;
 }
 
+interface ToolRunResult {
+  /** Tool-call đã chạy thật (theo thứ tự model gọi). */
+  executed: ToolCall[];
+  /** Mọi tool-call của vòng, kể cả cái lỗi/lạ (model cần nhận đủ `tool` message cho từng id). */
+  calls: ToolRoundCall[];
+}
+
+interface ToolOutcome {
+  toolCall?: ToolCall;
+  call: ToolRoundCall;
+}
+
+const errorResult = (message: string) => JSON.stringify({ error: message });
+
 /**
- * Chạy tool thật cho tool-call cuối hợp lệ (store chỉ lưu `lastToolCall`). Tool lạ hoặc
- * `arguments` không phải JSON object → bỏ qua (spec §9).
+ * Chạy mọi tool-call hợp lệ của một vòng. Tool lạ hoặc `arguments` không phải JSON object → không
+ * chạy, không ghi `lastToolCall` (spec §9) nhưng vẫn trả lỗi cho model nếu vòng có tool-call khác.
  */
-async function resolveToolCall(
+async function runToolCalls(
   pending: Map<number, PendingToolCall>,
   calledAt: string,
   signal?: AbortSignal,
-): Promise<ToolCall | undefined> {
-  const entries = [...pending.entries()].sort(([a], [b]) => b - a).map(([, entry]) => entry);
-  for (const entry of entries) {
-    let params: unknown;
-    try {
-      params = JSON.parse(entry.args.trim() || "{}");
-    } catch {
-      continue;
-    }
-    if (typeof params !== "object" || params === null || Array.isArray(params)) continue;
-    const executed = await executeTool(entry.name, params as Record<string, unknown>, { signal });
-    if (!executed) continue;
-    return {
-      id: entry.id ?? createId(),
-      name: entry.name,
-      params: params as Record<string, unknown>,
-      result: executed.result,
-      calledAt,
-    };
+): Promise<ToolRunResult> {
+  const entries = [...pending.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, entry]) => entry)
+    .filter((entry) => entry.name)
+    .slice(0, MAX_CALLS_PER_ROUND);
+
+  const outcomes = await Promise.all(
+    entries.map(async (entry): Promise<ToolOutcome> => {
+      const id = entry.id ?? createId();
+      let params: unknown;
+      try {
+        params = JSON.parse(entry.args.trim() || "{}");
+      } catch {
+        params = undefined;
+      }
+      if (typeof params !== "object" || params === null || Array.isArray(params)) {
+        return {
+          call: {
+            id,
+            name: entry.name,
+            arguments: "{}",
+            result: errorResult("Đối số không hợp lệ."),
+          },
+        };
+      }
+      const executed = await executeTool(entry.name, params as Record<string, unknown>, { signal });
+      if (!executed) {
+        return {
+          call: {
+            id,
+            name: entry.name,
+            arguments: entry.args.trim() || "{}",
+            result: errorResult("Tool không tồn tại."),
+          },
+        };
+      }
+      return {
+        toolCall: {
+          id,
+          name: entry.name,
+          params: params as Record<string, unknown>,
+          result: executed.result,
+          calledAt,
+        },
+        call: {
+          id,
+          name: entry.name,
+          arguments: entry.args.trim() || "{}",
+          result: serializeToolResult(executed.result),
+        },
+      };
+    }),
+  );
+
+  return {
+    executed: outcomes.flatMap((outcome) => (outcome.toolCall ? [outcome.toolCall] : [])),
+    calls: outcomes.map((outcome) => outcome.call),
+  };
+}
+
+interface RoundOptions {
+  history?: HistoryEntry[];
+  toolRounds: ToolRound[];
+  onDelta?: (delta: string) => void;
+  signal?: AbortSignal;
+  timeoutMs: number;
+}
+
+interface RoundResult {
+  content: string;
+  interrupted: boolean;
+  pending: Map<number, PendingToolCall>;
+}
+
+/** Proxy trả `{ error }` (đã lọc, vd. "Groq API lỗi (429).") — ưu tiên hơn mã HTTP trần. */
+async function describeApiError(response: Response): Promise<string> {
+  const fallback = `Chat API lỗi (${response.status}).`;
+  try {
+    const { error } = (await response.json()) as { error?: unknown };
+    return typeof error === "string" && error ? `${error} (${response.status})` : fallback;
+  } catch {
+    return fallback;
   }
-  return undefined;
 }
 
 /**
- * Gửi prompt tới `/api/chat` và đọc phản hồi streaming (SSE). Trả về message hoàn chỉnh khi
- * stream kết thúc; `onDelta` được gọi theo từng chunk để View cập nhật dần (FR3, AC2).
+ * Một lượt gọi `/api/chat` và đọc hết stream SSE (một "vòng" của chuỗi phản hồi).
  *
  * Lỗi/timeout (Clarify §9): hết `timeoutMs` không có dữ liệu mới → `ChatTimeoutError`. Nếu lỗi
- * xảy ra khi chưa nhận được nội dung nào thì reject; nếu đã có partial content thì trả message
- * với `status: "interrupted"` thay vì mất nội dung đã stream.
+ * xảy ra khi chưa nhận được nội dung nào thì reject; nếu đã có partial content thì trả
+ * `interrupted: true` thay vì mất nội dung đã stream.
  */
-export async function sendPrompt(
+async function streamRound(
   promptText: string,
-  { history, onDelta, signal, timeoutMs = REQUEST_TIMEOUT_MS }: SendPromptOptions = {},
-): Promise<ChatServiceResponse> {
+  { history, toolRounds, onDelta, signal, timeoutMs }: RoundOptions,
+): Promise<RoundResult> {
   const controller = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -193,14 +282,18 @@ export async function sendPrompt(
       response = await fetch(CHAT_API_URL, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prompt: promptText, history }),
+        body: JSON.stringify({
+          prompt: promptText,
+          history,
+          ...(toolRounds.length ? { toolRounds } : {}),
+        }),
         signal: controller.signal,
       });
     } catch (error) {
       throw toError(error);
     }
     if (!response.ok || !response.body) {
-      throw new Error(`Chat API lỗi (${response.status}).`);
+      throw new Error(await describeApiError(response));
     }
 
     const reader = response.body.getReader();
@@ -242,20 +335,53 @@ export async function sendPrompt(
   if (interrupted && !content) {
     throw failure ?? new Error("Chat API đóng kết nối mà không trả nội dung.");
   }
+  return { content, interrupted, pending: pendingToolCalls };
+}
 
-  const now = new Date().toISOString();
-  const toolCall = interrupted ? undefined : await resolveToolCall(pendingToolCalls, now, signal);
-  // Model chỉ gọi tool mà không trả text: tránh bong bóng chat rỗng.
-  const text = content || (toolCall ? describeToolResult(toolCall) : "");
+/**
+ * Gửi prompt tới `/api/chat` và đọc phản hồi streaming (SSE) (FR3, AC2). Khi model gọi tool, tool
+ * được chạy rồi kết quả được gửi ngược lại để model viết tiếp hoặc gọi tool tiếp (chuỗi phản hồi),
+ * tối đa `MAX_TOOL_ROUNDS` vòng; vòng cuối proxy bỏ `tools` nên model phải trả lời bằng text.
+ *
+ * Trả về message cuối của chuỗi; các message trung gian (kèm tool-call) đi qua `onStep`, còn
+ * `onDelta` được gọi theo từng chunk của message đang stream. Một vòng bị ngắt/lỗi giữa chừng thì
+ * kết thúc chuỗi: có partial content → message `interrupted`, chưa có → reject.
+ */
+export async function sendPrompt(
+  promptText: string,
+  { history, onDelta, onStep, signal, timeoutMs = REQUEST_TIMEOUT_MS }: SendPromptOptions = {},
+): Promise<ChatServiceResponse> {
+  const toolRounds: ToolRound[] = [];
 
-  return {
-    message: {
-      id: createId(),
-      role: "agent",
-      content: text,
-      status: interrupted ? "interrupted" : "sent",
-      createdAt: now,
-    },
-    toolCall,
-  };
+  for (;;) {
+    const round = await streamRound(promptText, {
+      history,
+      toolRounds,
+      onDelta,
+      signal,
+      timeoutMs,
+    });
+
+    const now = new Date().toISOString();
+    const run = round.interrupted ? undefined : await runToolCalls(round.pending, now, signal);
+    // Store chỉ lưu một `lastToolCall`: nhiều tool-call trong một vòng → lấy cái cuối (spec §9).
+    const toolCall = run?.executed.at(-1);
+    // Model chỉ gọi tool mà không trả text: tránh bong bóng chat rỗng.
+    const text = round.content || (toolCall ? describeToolResult(toolCall) : "");
+    const response: ChatServiceResponse = {
+      message: {
+        id: createId(),
+        role: "agent",
+        content: text,
+        status: round.interrupted ? "interrupted" : "sent",
+        createdAt: now,
+      },
+      toolCall,
+    };
+
+    if (!run?.executed.length || toolRounds.length >= MAX_TOOL_ROUNDS) return response;
+
+    onStep?.(response);
+    toolRounds.push({ content: round.content, calls: run.calls });
+  }
 }
