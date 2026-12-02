@@ -69,6 +69,8 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
 - **AC6:** Given người dùng đã trao đổi ≥1 lượt, when gửi prompt tiếp theo, then request tới LLM
   API chứa các lượt trước theo đúng thứ tự (user/assistant) rồi mới tới prompt mới; lượt lỗi/bị
   ngắt không được đưa vào; lịch sử dài bị cắt từ lượt cũ nhất.
+- **AC7:** Given đã có hội thoại ở `/chat`, when người dùng sang `/dashboard` rồi quay lại `/chat`
+  (không tải lại trang), then danh sách message còn nguyên và prompt kế tiếp vẫn gửi kèm lịch sử.
 
 ## 6. Edge Cases (cần rà soát ở bước Clarify)
 
@@ -109,8 +111,14 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   cùng giới hạn; sai → 400) rồi gửi Groq `messages = [...history, { role: "user", content: prompt }]`.
   `history` tuỳ chọn (thiếu = hội thoại mới). Kết quả tool **không** nằm trong lịch sử (store chỉ có
   `lastToolCall`, không có vòng gọi thứ hai); message chỉ-có-tool-call vào lịch sử với nội dung
-  "Đã gọi tool <tên>.". Lịch sử vẫn nằm trong state của ViewModel nên mất khi rời `/chat` (đúng
-  Exclusions: không lưu bền vững).
+  "Đã gọi tool <tên>.".
+- **Giữ hội thoại khi điều hướng (T020):** danh sách message + cờ `isSending` nằm trong một store
+  in-memory cấp module (`services/chatSessionStore.ts`, `useSyncExternalStore`), không phải
+  `useState` của ViewModel — nên rời `/chat` sang `/dashboard` (Shell unmount remote) rồi quay lại
+  vẫn thấy đủ hội thoại và model vẫn nhớ. Request đang chạy khi rời trang vẫn hoàn tất và ghi vào
+  store. Không ghi `localStorage`/`sessionStorage`: tải lại trang (F5) là phiên mới (đúng
+  Exclusions: không lưu bền vững ngoài phiên hiện tại). Store không đưa vào `integration-store`
+  vì lịch sử chat không phải dữ liệu liên module.
 - **Response streaming bị ngắt giữa chừng (network drop):** Hiển thị phần đã nhận được của message
   (partial content) kèm chỉ báo nhỏ "phản hồi bị ngắt" thay vì xoá mất nội dung đã stream — không
   tự động resume (ngoài phạm vi PoC).
