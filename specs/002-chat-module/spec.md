@@ -1,7 +1,8 @@
 # Spec: Chat/Prompt Module (002-chat-module)
 
-- **Status:** Implemented (foundation; tool thật từ T018) — remote Module Federation trên Next.js
-  13.5.11, xem §11 và `specs/001-shell-app/spec.md` §11
+- **Status:** Implemented — remote Module Federation trên Next.js 13.5.11, stream thật qua Groq
+  proxy, 5 tool thật (T018); UX trình diễn theo `specs/004-ui-ux-redesign/spec.md` (xem §11 và
+  `specs/001-shell-app/spec.md` §11)
 - **Liên quan:** UIT.SE.66-D3 §3–4 (Chat/Prompt module, luồng runtime), UIT.SE.66-D1 §4,
   UIT.SE.66-D2 (Tech Stack, AI integration)
 
@@ -41,10 +42,15 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
   `./ChatModule`), không phụ thuộc trực tiếp vào internal của Shell hay Dashboard module — chỉ dùng
   chung `packages/shared-ui` và `packages/integration-store` qua npm workspace. Module vẫn chạy được
   độc lập (dev/test riêng).
-- **FR6:** Mỗi lượt gửi PHẢI kèm lịch sử hội thoại của phiên hiện tại (cửa sổ ngữ cảnh) để model
-  nhớ các lượt trước (xem §9 "Cửa sổ ngữ cảnh").
-- **FR7:** Module PHẢI có nút "Cuộc trò chuyện mới" để xoá hội thoại hiện tại và bắt đầu lại với
-  ngữ cảnh trống (xem §9 "Cuộc trò chuyện mới").
+- **FR6 (004):** Module PHẢI có trạng thái rỗng kèm gợi ý bấm được, render Markdown tối giản cho
+  phản hồi agent (không `dangerouslySetInnerHTML`), thao tác sao chép/tạo lại/thử lại trên từng
+  message, nút dừng khi đang stream, timestamp + thời gian xử lý + badge tool, và ô nhập hỗ trợ
+  Enter gửi / Shift+Enter xuống dòng + đếm ký tự (`specs/004-ui-ux-redesign/spec.md` FR6).
+- **FR7 (004, sửa sau critique):** Transcript PHẢI sống sót khi remote bị unmount (điều hướng sang
+  route khác rồi quay lại), bằng cách giữ `chatTranscript` trong Integration Layer; PHẢI có hành động
+  "Cuộc trò chuyện mới" để xoá transcript một cách chủ động.
+- **FR8 (T019):** Mỗi lượt gửi PHẢI kèm lịch sử hội thoại của phiên hiện tại (cửa sổ ngữ cảnh) để
+  model nhớ các lượt trước (xem §9 "Cửa sổ ngữ cảnh").
 
 ## 4. Non-Functional Requirements
 
@@ -68,14 +74,15 @@ prompt và xem phản hồi streaming, bao gồm cả khi Agent gọi tool.
   module mà Shell không cần import internal của module.
 - **AC5:** Given chạy Unit test, when thực thi, then View và ViewModel (MVVM, D3 §6) được test
   tách biệt, đạt coverage ≥70%.
-- **AC6:** Given người dùng đã trao đổi ≥1 lượt, when gửi prompt tiếp theo, then request tới LLM
-  API chứa các lượt trước theo đúng thứ tự (user/assistant) rồi mới tới prompt mới; lượt lỗi/bị
-  ngắt không được đưa vào; lịch sử dài bị cắt từ lượt cũ nhất.
-- **AC7:** Given đã có hội thoại ở `/chat`, when người dùng sang `/dashboard` rồi quay lại `/chat`
-  (không tải lại trang), then danh sách message còn nguyên và prompt kế tiếp vẫn gửi kèm lịch sử.
-- **AC8:** Given đã có hội thoại, when bấm "Cuộc trò chuyện mới", then danh sách message trống
-  (hiện lại placeholder) và prompt kế tiếp được gửi không kèm lịch sử cũ; phản hồi của request còn
-  đang chạy lúc bấm không được chèn vào hội thoại mới.
+- **AC6 (004):** Given chưa có message, when người dùng bấm một gợi ý, then prompt đó được gửi và
+  phản hồi stream hiện dần.
+- **AC7 (004):** Given phản hồi agent chứa Markdown, when render, then thấy đúng đậm/code/danh sách
+  và không thấy ký tự đánh dấu thô.
+- **AC8 (004):** Given đang stream, when người dùng bấm Dừng, then phần đã nhận được giữ lại với
+  trạng thái "bị ngắt" và không ghi `lastToolCall` cho lượt đó.
+- **AC9 (T019):** Given người dùng đã trao đổi ≥1 lượt, when gửi prompt tiếp theo (hoặc tạo lại/thử
+  lại), then request tới LLM API chứa các lượt trước theo đúng thứ tự (user/assistant) rồi mới tới
+  prompt mới; lượt lỗi/bị ngắt không được đưa vào; lịch sử dài bị cắt từ lượt cũ nhất.
 
 ## 6. Edge Cases (cần rà soát ở bước Clarify)
 
@@ -115,36 +122,31 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   `{ prompt, history }`. Proxy kiểm tra lại `history` (mảng, role `user|assistant`, content là string,
   cùng giới hạn; sai → 400) rồi gửi Groq `messages = [...history, { role: "user", content: prompt }]`.
   `history` tuỳ chọn (thiếu = hội thoại mới). Kết quả tool **không** nằm trong lịch sử (store chỉ có
-  `lastToolCall`, không có vòng gọi thứ hai); message chỉ-có-tool-call vào lịch sử với nội dung
-  "Đã gọi tool <tên>.".
-- **Giữ hội thoại khi điều hướng (T020):** danh sách message + cờ `isSending` nằm trong một store
-  in-memory cấp module (`services/chatSessionStore.ts`, `useSyncExternalStore`), không phải
-  `useState` của ViewModel — nên rời `/chat` sang `/dashboard` (Shell unmount remote) rồi quay lại
-  vẫn thấy đủ hội thoại và model vẫn nhớ. Request đang chạy khi rời trang vẫn hoàn tất và ghi vào
-  store. Không ghi `localStorage`/`sessionStorage`: tải lại trang (F5) là phiên mới (đúng
-  Exclusions: không lưu bền vững ngoài phiên hiện tại). Store không đưa vào `integration-store`
-  vì lịch sử chat không phải dữ liệu liên module.
-- **Cuộc trò chuyện mới (T021):** nút ở đầu khung chat gọi `resetChatSession()` — xoá `messages`,
-  đặt `isSending=false` và tăng `epoch` của store. Mỗi lượt gửi ghi nhớ `epoch` lúc bắt đầu; nếu
-  `epoch` đã đổi (người dùng bấm "mới" khi request còn chạy) thì mọi cập nhật muộn của lượt đó
-  (delta, kết quả, lỗi, `lastToolCall`, cờ `isSending`) bị bỏ qua. Nút bị vô hiệu khi hội thoại
-  trống và không đang gửi. Không hỏi xác nhận (hội thoại không được lưu bền vững). `lastToolCall`
-  của Dashboard giữ nguyên — nó thuộc Integration Layer, không thuộc hội thoại.
+  `lastToolCall`, không có vòng gọi thứ hai); message chỉ-có-tool-call vào lịch sử với câu tóm tắt
+  `describeToolResult` (vd. "Huế hiện 27.5°C, nhiều mây."; tool lỗi → "Tool <tên> lỗi: …"). Khi tạo lại/thử lại một lượt, lịch sử chỉ gồm các message đứng trước prompt
+  đó (không lặp lại chính prompt). Transcript được giữ qua điều hướng bởi `chatTranscript` (004), nên
+  ngữ cảnh cũng còn nguyên khi quay lại `/chat`; "Cuộc trò chuyện mới" xoá cả hai.
 - **Response streaming bị ngắt giữa chừng (network drop):** Hiển thị phần đã nhận được của message
   (partial content) kèm chỉ báo nhỏ "phản hồi bị ngắt" thay vì xoá mất nội dung đã stream — không
   tự động resume (ngoài phạm vi PoC).
+
+- **Transcript khi rời route (sau critique):** Chat remote bị unmount khi Shell chuyển sang
+  `/dashboard`, nên message list cục bộ sẽ mất. Transcript được mirror vào `chatTranscript` trong
+  `@tessera/integration-store` (debounce 300 ms + flush khi unmount, tối đa 200 message) và khôi
+  phục ở lần mount sau; "Cuộc trò chuyện mới" xoá cả hai nơi. Không phải lịch sử bền vững — vẫn nằm
+  trong phiên và localStorage của trình duyệt (Exclusions của spec không đổi).
 
 - **Tool-call thật (T016, T018):** PoC định nghĩa 5 tool gọi **API công khai không cần key**, chạy
   **ngay trong trình duyệt** (các API đều bật CORS), timeout 5s mỗi request. `result` cố tình
   khác kiểu (object/array) để Dashboard hiển thị đủ kiểu dữ liệu (003 FR3):
 
-  | Tool                | Tham số (bắt buộc: *)    | API                               | `result`                                                     |
-  | ------------------- | ------------------------ | --------------------------------- | ------------------------------------------------------------ |
-  | `get_weather`       | `city`*                  | Open-Meteo (geocoding + forecast) | `{ city, temperatureC, condition }`                          |
-  | `search_wikipedia`  | `query`*                 | vi.wikipedia.org                  | `[{ title, snippet }]`                                       |
-  | `get_exchange_rate` | `from`_, `to`_, `amount` | open.er-api.com                   | `{ from, to, rate, amount, converted, updatedAt }`           |
-  | `get_crypto_price`  | `coin`*, `currency`      | api.coingecko.com                 | `{ coin, currency, price, change24hPercent }`                |
-  | `define_word`       | `word`* (tiếng Anh)      | api.dictionaryapi.dev             | `{ word, phonetic, meanings[{ partOfSpeech, definition }] }` |
+  | Tool                | Tham số (bắt buộc: in đậm)     | API                               | `result`                                                     |
+  | ------------------- | ------------------------------ | --------------------------------- | ------------------------------------------------------------ |
+  | `get_weather`       | **`city`**                     | Open-Meteo (geocoding + forecast) | `{ city, temperatureC, condition }`                          |
+  | `search_wikipedia`  | **`query`**                    | vi.wikipedia.org                  | `[{ title, snippet }]`                                       |
+  | `get_exchange_rate` | **`from`**, **`to`**, `amount` | open.er-api.com                   | `{ from, to, rate, amount, converted, updatedAt }`           |
+  | `get_crypto_price`  | **`coin`**, `currency`         | api.coingecko.com                 | `{ coin, currency, price, change24hPercent }`                |
+  | `define_word`       | **`word`** (tiếng Anh)         | api.dictionaryapi.dev             | `{ word, phonetic, meanings[{ partOfSpeech, definition }] }` |
 
   `search_wikipedia` đổi tên từ `search_docs` (T016 ban đầu, dữ liệu giả). Lỗi tool (mạng, timeout,
   không tìm thấy, HTTP không 2xx) **không** bỏ qua tool-call: vẫn ghi `lastToolCall` với

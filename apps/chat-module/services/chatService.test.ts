@@ -123,7 +123,23 @@ describe("chatService.sendPrompt", () => {
         params: { city: "Huế" },
         result: { city: "Huế", temperatureC: 27.5, condition: "Nhiều mây" },
       });
-      expect(message).toMatchObject({ status: "sent", content: "Đã gọi tool get_weather." });
+      expect(message).toMatchObject({ status: "sent", content: "Huế hiện 27.5°C, nhiều mây." });
+    });
+
+    it("summarises a failed tool in the placeholder message instead of claiming success", async () => {
+      routeFetch(
+        () =>
+          sseResponse([
+            toolDelta({
+              index: 0,
+              function: { name: "define_word", arguments: '{"word":"zzzz"}' },
+            }),
+            finish,
+          ]),
+        { "api.dictionaryapi.dev": () => json({}, 404) },
+      );
+      const { message } = await sendPrompt("hi");
+      expect(message.content).toBe("Tool define_word lỗi: Dịch vụ ngoài lỗi (404).");
     });
 
     it("keeps the model text and uses the last valid call when there are several", async () => {

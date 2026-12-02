@@ -81,17 +81,7 @@ Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" và
       "Không tìm thấy…". `restcountries.com` **không bật CORS** (request bị chặn) nên `get_country_info`
       bị thay bằng `get_crypto_price` (CoinGecko, có CORS).)_
 - [x] **T019** Cửa sổ ngữ cảnh: client gửi `history` (tối đa 20 message / 12 000 ký tự), proxy
-      validate và đưa vào `messages` của Groq (FR6, AC6).
+      validate và đưa vào `messages` của Groq (FR8, AC9).
       _(**Kiểm thật 2026-12-02** (Groq + dev servers): "Tên mình là Khang, mình thích mèo" → "ok";
       lượt sau "Mình tên gì và thích con gì?" → "Bạn tên Khang, thích mèo." Proxy trả 400 cho
       `history` không hợp lệ.)_
-- [x] **T020** Giữ hội thoại khi điều hướng `/chat` ↔ `/dashboard`: chuyển `messages`/`isSending` từ
-      `useState` sang store in-memory cấp module (AC7).
-      _(**Kiểm thật 2026-12-02** (Shell + Groq): chat → `/dashboard` → `/chat` bằng điều hướng
-      client-side (marker `window.__marker` còn nguyên = không reload) → hội thoại còn đủ; hỏi "Mình
-      tên gì và thích con gì?" → "Khang, thích mèo.")_
-- [x] **T021** Nút "Cuộc trò chuyện mới" (xoá hội thoại + ngữ cảnh, bỏ qua phản hồi muộn của request
-      cũ qua `epoch`) (FR7, AC8).
-      _(**Kiểm thật 2026-12-02** (Shell + Groq): nút bị vô hiệu khi trống; sau "Tên mình là Khang" bấm
-      "mới" → placeholder; hỏi "Mình tên gì?" → "Tôi không biết tên bạn." (ngữ cảnh đã xoá); bấm "mới"
-      khi request đang chạy → 12 giây sau hội thoại vẫn trống.)_
