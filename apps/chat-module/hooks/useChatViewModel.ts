@@ -5,6 +5,7 @@ import { useIntegrationStore } from "@tessera/integration-store";
 import { sendPrompt } from "../services/chatService";
 import {
   getChatSession,
+  resetChatSession,
   setSending,
   updateMessages,
   useChatSession,
@@ -30,6 +31,8 @@ export interface ChatViewModel {
   messages: Message[];
   isSending: boolean;
   submitPrompt: (promptText: string) => Promise<void>;
+  /** Xoá hội thoại + ngữ cảnh; phản hồi muộn của request đang chạy bị bỏ qua. */
+  newConversation: () => void;
 }
 
 export function useChatViewModel(): ChatViewModel {
@@ -42,6 +45,9 @@ export function useChatViewModel(): ChatViewModel {
       const trimmed = promptText.trim();
       if (!trimmed) return;
 
+      const { epoch } = getChatSession();
+      // Người dùng bấm "Cuộc trò chuyện mới" khi request còn chạy → bỏ qua mọi cập nhật muộn.
+      const isStale = () => getChatSession().epoch !== epoch;
       const history = buildHistory(getChatSession().messages);
       const userMessage: Message = {
         id: createId(),
@@ -68,14 +74,16 @@ export function useChatViewModel(): ChatViewModel {
               status: "sent",
               createdAt: new Date().toISOString(),
             };
-            updateMessages((prev) => upsertMessage(prev, partial));
+            if (!isStale()) updateMessages((prev) => upsertMessage(prev, partial));
           },
         });
+        if (isStale()) return;
         updateMessages((prev) => upsertMessage(prev, { ...message, id: agentId }));
         if (toolCall) {
           setLastToolCall(toolCall);
         }
       } catch {
+        if (isStale()) return;
         updateMessages((prev) => [
           ...prev,
           {
@@ -87,11 +95,11 @@ export function useChatViewModel(): ChatViewModel {
           },
         ]);
       } finally {
-        setSending(false);
+        if (!isStale()) setSending(false);
       }
     },
     [setLastToolCall],
   );
 
-  return { messages, isSending, submitPrompt };
+  return { messages, isSending, submitPrompt, newConversation: resetChatSession };
 }

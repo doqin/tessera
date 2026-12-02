@@ -4,6 +4,8 @@ import type { Message } from "../types/chat";
 export interface ChatSession {
   messages: Message[];
   isSending: boolean;
+  /** Tăng mỗi lần reset: lượt gửi cũ so `epoch` để biết hội thoại đã bị thay (spec §9, T021). */
+  epoch: number;
 }
 
 /**
@@ -11,7 +13,7 @@ export interface ChatSession {
  * T020). Remote được Shell nạp một lần nên module này sống qua các lần mount/unmount của
  * `ChatModule` khi điều hướng `/chat` ↔ `/dashboard`. Cố ý không ghi localStorage: F5 = phiên mới.
  */
-const INITIAL: ChatSession = { messages: [], isSending: false };
+const INITIAL: ChatSession = { messages: [], isSending: false, epoch: 0 };
 let session = INITIAL;
 const listeners = new Set<() => void>();
 
@@ -37,9 +39,9 @@ export function setSending(isSending: boolean) {
   commit({ ...session, isSending });
 }
 
-/** Xoá hội thoại (dùng cho test; chưa có nút "cuộc trò chuyện mới" trong UI). */
+/** Xoá hội thoại (nút "Cuộc trò chuyện mới"; cũng dùng trong test). */
 export function resetChatSession() {
-  commit(INITIAL);
+  commit({ ...INITIAL, epoch: session.epoch + 1 });
 }
 
 export function useChatSession(): ChatSession {

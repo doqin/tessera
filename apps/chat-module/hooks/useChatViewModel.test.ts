@@ -109,6 +109,103 @@ describe("useChatViewModel", () => {
     ]);
   });
 
+  it("newConversation clears messages and the next prompt carries no history", async () => {
+    sendPromptMock.mockResolvedValue({
+      message: { id: "a1", role: "agent", content: "một", status: "sent", createdAt: "now" },
+    });
+    const { result } = renderHook(() => useChatViewModel());
+    await act(async () => {
+      await result.current.submitPrompt("q1");
+    });
+    expect(result.current.messages).toHaveLength(2);
+
+    act(() => result.current.newConversation());
+    expect(result.current.messages).toEqual([]);
+
+    await act(async () => {
+      await result.current.submitPrompt("q2");
+    });
+    expect(sendPromptMock.mock.calls[1][1]?.history).toEqual([]);
+  });
+
+  it("ignores everything from a request in flight when a new conversation started", async () => {
+    let resolveOld!: (v: Awaited<ReturnType<typeof sendPrompt>>) => void;
+    let onDeltaOld!: (d: string) => void;
+    sendPromptMock.mockImplementationOnce(
+      (_p, opts) =>
+        new Promise((r) => {
+          resolveOld = r;
+          onDeltaOld = opts!.onDelta!;
+        }),
+    );
+    const toolCall = { id: "t", name: "get_weather", params: {}, calledAt: "now" };
+    const { result } = renderHook(() => useChatViewModel());
+    let pendingOld!: Promise<void>;
+    act(() => {
+      pendingOld = result.current.submitPrompt("cũ");
+    });
+
+    act(() => result.current.newConversation());
+    expect(result.current.isSending).toBe(false);
+
+    // Lượt mới đang chạy khi lượt cũ về muộn: không được tắt cờ isSending của lượt mới.
+    let resolveNew!: (v: Awaited<ReturnType<typeof sendPrompt>>) => void;
+    sendPromptMock.mockImplementationOnce(() => new Promise((r) => (resolveNew = r)));
+    let pendingNew!: Promise<void>;
+    act(() => {
+      pendingNew = result.current.submitPrompt("mới");
+    });
+
+    await act(async () => {
+      onDeltaOld("trễ");
+      resolveOld({
+        message: {
+          id: "x",
+          role: "agent",
+          content: "trả lời cũ",
+          status: "sent",
+          createdAt: "now",
+        },
+        toolCall,
+      });
+      await pendingOld;
+    });
+    expect(result.current.messages.map((x) => x.content)).toEqual(["mới"]);
+    expect(result.current.isSending).toBe(true);
+    expect(useIntegrationStore.getState().lastToolCall).toBeNull();
+
+    await act(async () => {
+      resolveNew({
+        message: {
+          id: "y",
+          role: "agent",
+          content: "trả lời mới",
+          status: "sent",
+          createdAt: "now",
+        },
+      });
+      await pendingNew;
+    });
+    expect(result.current.messages.map((x) => x.content)).toEqual(["mới", "trả lời mới"]);
+    expect(result.current.isSending).toBe(false);
+  });
+
+  it("adds no error bubble when an old request fails after a new conversation started", async () => {
+    let rejectOld!: (e: Error) => void;
+    sendPromptMock.mockImplementationOnce(() => new Promise((_r, rej) => (rejectOld = rej)));
+    const { result } = renderHook(() => useChatViewModel());
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.submitPrompt("cũ");
+    });
+    act(() => result.current.newConversation());
+    await act(async () => {
+      rejectOld(new Error("boom"));
+      await pending;
+    });
+    expect(result.current.messages).toEqual([]);
+  });
+
   it("still records the reply of a request that finishes after the hook unmounted", async () => {
     let resolve!: (v: Awaited<ReturnType<typeof sendPrompt>>) => void;
     sendPromptMock.mockReturnValue(new Promise((r) => (resolve = r)));

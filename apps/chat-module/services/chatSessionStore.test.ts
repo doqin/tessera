@@ -18,7 +18,7 @@ describe("chatSessionStore", () => {
   beforeEach(() => resetChatSession());
 
   it("starts empty", () => {
-    expect(getChatSession()).toEqual({ messages: [], isSending: false });
+    expect(getChatSession()).toMatchObject({ messages: [], isSending: false });
   });
 
   it("applies updater functions to messages and notifies subscribers", () => {
@@ -34,10 +34,13 @@ describe("chatSessionStore", () => {
     expect(getChatSession().isSending).toBe(true);
   });
 
-  it("reset clears messages and the sending flag", () => {
+  it("reset clears messages and the sending flag and bumps the epoch every time", () => {
     updateMessages(() => [m("a")]);
     setSending(true);
+    const before = getChatSession().epoch;
     resetChatSession();
-    expect(getChatSession()).toEqual({ messages: [], isSending: false });
+    expect(getChatSession()).toEqual({ messages: [], isSending: false, epoch: before + 1 });
+    resetChatSession();
+    expect(getChatSession().epoch).toBe(before + 2);
   });
 });
