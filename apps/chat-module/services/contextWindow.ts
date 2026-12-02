@@ -25,9 +25,11 @@ export function buildHistory(messages: Message[]): HistoryEntry[] {
   const kept: HistoryEntry[] = [];
   let chars = 0;
   for (let i = usable.length - 1; i >= 0 && kept.length < MAX_HISTORY_MESSAGES; i--) {
-    chars += usable[i].content.length;
+    const entry = usable[i];
+    if (!entry) break;
+    chars += entry.content.length;
     if (chars > MAX_HISTORY_CHARS) break;
-    kept.unshift(usable[i]);
+    kept.unshift(entry);
   }
   return kept;
 }

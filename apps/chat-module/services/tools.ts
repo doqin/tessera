@@ -258,9 +258,10 @@ export async function executeTool(
   params: Params,
   { signal, timeoutMs = TOOL_TIMEOUT_MS }: ExecuteToolOptions = {},
 ): Promise<Pick<ToolCall, "result"> | undefined> {
-  if (!isKnownTool(name)) return undefined;
+  const tool = isKnownTool(name) ? TOOLS[name] : undefined;
+  if (!tool) return undefined;
   try {
-    return { result: await TOOLS[name].run(params, { signal, timeoutMs }) };
+    return { result: await tool.run(params, { signal, timeoutMs }) };
   } catch (error) {
     if (signal?.aborted) throw error;
     return {
