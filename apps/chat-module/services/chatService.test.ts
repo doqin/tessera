@@ -126,6 +126,25 @@ describe("chatService.sendPrompt", () => {
       expect(message).toMatchObject({ status: "sent", content: "Huế hiện 27.5°C, nhiều mây." });
     });
 
+    it("names the tool in backticks when there is no better summary", async () => {
+      routeFetch(
+        () =>
+          sseResponse([
+            toolDelta({
+              index: 0,
+              function: { name: "get_exchange_rate", arguments: '{"from":"usd","to":"vnd"}' },
+            }),
+            finish,
+          ]),
+        {
+          "open.er-api.com": () =>
+            json({ result: "success", time_last_update_utc: "x", rates: { VND: 25000 } }),
+        },
+      );
+      const { message } = await sendPrompt("hi");
+      expect(message.content).toBe("Đã chạy `get_exchange_rate`.");
+    });
+
     it("summarises a failed tool in the placeholder message instead of claiming success", async () => {
       routeFetch(
         () =>
@@ -139,7 +158,7 @@ describe("chatService.sendPrompt", () => {
         { "api.dictionaryapi.dev": () => json({}, 404) },
       );
       const { message } = await sendPrompt("hi");
-      expect(message.content).toBe("Tool define_word lỗi: Dịch vụ ngoài lỗi (404).");
+      expect(message.content).toBe("Tool `define_word` lỗi: Dịch vụ ngoài lỗi (404).");
     });
 
     it("keeps the model text and uses the last valid call when there are several", async () => {

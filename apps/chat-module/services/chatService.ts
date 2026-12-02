@@ -108,12 +108,13 @@ export function describeToolResult(toolCall: ToolCall): string {
     }
   }
   if (result && typeof result === "object" && typeof result.error === "string") {
-    return `Tool ${toolCall.name} lỗi: ${result.error}`;
+    // Tên tool đặt trong backtick: MarkdownText sẽ không hiểu `_` trong `get_weather` là in nghiêng.
+    return `Tool \`${toolCall.name}\` lỗi: ${result.error}`;
   }
   if (Array.isArray(toolCall.result)) {
     return `Tìm thấy ${toolCall.result.length} kết quả cho "${String(toolCall.params.query ?? "")}".`;
   }
-  return `Đã chạy ${toolCall.name}.`;
+  return `Đã chạy \`${toolCall.name}\`.`;
 }
 
 /**
