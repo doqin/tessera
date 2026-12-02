@@ -17,7 +17,7 @@ describe("tools", () => {
       "get_weather",
       "search_wikipedia",
       "get_exchange_rate",
-      "get_country_info",
+      "get_crypto_price",
       "define_word",
     ]);
     TOOL_DEFINITIONS.forEach((t) => expect(t.function.parameters.required.length).toBeGreaterThan(0));
@@ -88,30 +88,25 @@ describe("tools", () => {
     });
   });
 
-  it("get_country_info flattens the first match", async () => {
-    fetchMock.mockResolvedValueOnce(
-      json([
-        {
-          name: { common: "Vietnam", official: "Socialist Republic of Vietnam" },
-          capital: ["Hanoi"],
-          region: "Asia",
-          population: 97338583,
-          currencies: { VND: { name: "Vietnamese đồng" } },
-          languages: { vie: "Vietnamese" },
-        },
-      ]),
-    );
-    const executed = await executeTool("get_country_info", { country: "Vietnam" });
-    expect(calledUrl(fetchMock, 0).pathname).toBe("/v3.1/name/Vietnam");
+  it("get_crypto_price reads price and rounded 24h change", async () => {
+    fetchMock.mockResolvedValueOnce(json({ bitcoin: { usd: 91234.5, usd_24h_change: 1.23456 } }));
+    const executed = await executeTool("get_crypto_price", { coin: "Bitcoin" });
+    expect(calledUrl(fetchMock, 0).hostname).toBe("api.coingecko.com");
+    expect(calledUrl(fetchMock, 0).searchParams.get("ids")).toBe("bitcoin");
+    expect(calledUrl(fetchMock, 0).searchParams.get("vs_currencies")).toBe("usd");
     expect(executed?.result).toEqual({
-      name: "Vietnam",
-      officialName: "Socialist Republic of Vietnam",
-      capital: "Hanoi",
-      region: "Asia",
-      population: 97338583,
-      currencies: ["VND"],
-      languages: ["Vietnamese"],
+      coin: "bitcoin",
+      currency: "usd",
+      price: 91234.5,
+      change24hPercent: 1.23,
     });
+  });
+
+  it("get_crypto_price reports an unknown coin as an error", async () => {
+    fetchMock.mockResolvedValueOnce(json({}));
+    const executed = await executeTool("get_crypto_price", { coin: "notacoin", currency: "VND" });
+    expect(calledUrl(fetchMock, 0).searchParams.get("vs_currencies")).toBe("vnd");
+    expect(executed?.result).toEqual({ error: expect.stringContaining("notacoin") });
   });
 
   it("define_word returns phonetic and up to three meanings", async () => {

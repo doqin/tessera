@@ -109,7 +109,7 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   | `get_weather` | `city`* | Open-Meteo (geocoding + forecast) | `{ city, temperatureC, condition }` |
   | `search_wikipedia` | `query`* | vi.wikipedia.org | `[{ title, snippet }]` |
   | `get_exchange_rate` | `from`*, `to`*, `amount` | open.er-api.com | `{ from, to, rate, amount, converted, updatedAt }` |
-  | `get_country_info` | `country`* | restcountries.com | `{ name, officialName, capital, region, population, currencies[], languages[] }` |
+  | `get_crypto_price` | `coin`*, `currency` | api.coingecko.com | `{ coin, currency, price, change24hPercent }` |
   | `define_word` | `word`* (tiếng Anh) | api.dictionaryapi.dev | `{ word, phonetic, meanings[{ partOfSpeech, definition }] }` |
 
   `search_wikipedia` đổi tên từ `search_docs` (T016 ban đầu, dữ liệu giả). Lỗi tool (mạng, timeout,

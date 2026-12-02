@@ -72,7 +72,7 @@ describe("groqProxy", () => {
       tool_choice: "auto",
     });
     const sentTools = JSON.parse(init.body).tools as { function: { name: string } }[];
-    expect(sentTools.map((t) => t.function.name)).toEqual(["get_weather","search_wikipedia","get_exchange_rate","get_country_info","define_word"]);
+    expect(sentTools.map((t) => t.function.name)).toEqual(["get_weather","search_wikipedia","get_exchange_rate","get_crypto_price","define_word"]);
   });
 
   it("honours GROQ_MODEL", async () => {

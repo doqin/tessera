@@ -178,38 +178,35 @@ const TOOLS: Record<string, Tool> = {
       };
     },
   },
-  get_country_info: {
+  get_crypto_price: {
     definition: definition(
-      "get_country_info",
-      "Tra cứu thông tin một quốc gia (REST Countries).",
-      { country: { type: "string", description: "Tên quốc gia bằng tiếng Anh, ví dụ Vietnam" } },
-      ["country"],
+      "get_crypto_price",
+      "Lấy giá hiện tại của một đồng tiền mã hoá (CoinGecko).",
+      {
+        coin: { type: "string", description: "CoinGecko id viết thường, ví dụ bitcoin, ethereum" },
+        currency: { type: "string", description: "Mã tiền tệ quy đổi, ví dụ usd (mặc định usd)" },
+      },
+      ["coin"],
     ),
     run: async (params, options) => {
-      const country = requiredStr(params.country, "tên quốc gia");
+      const coin = requiredStr(params.coin, "tên coin").toLowerCase();
+      const currency = str(params.currency, "usd").toLowerCase();
       const data = (await fetchJson(
-        `https://restcountries.com/v3.1/name/${encodeURIComponent(country)}?${query({
-          fields: "name,capital,region,population,currencies,languages",
+        `https://api.coingecko.com/api/v3/simple/price?${query({
+          ids: coin,
+          vs_currencies: currency,
+          include_24hr_change: "true",
         })}`,
         options,
-      )) as {
-        name: { common: string; official: string };
-        capital?: string[];
-        region: string;
-        population: number;
-        currencies?: Record<string, unknown>;
-        languages?: Record<string, string>;
-      }[];
-      const match = data[0];
-      if (!match) throw new ToolError(`Không tìm thấy quốc gia "${country}".`);
+      )) as Record<string, Record<string, number> | undefined>;
+      const price = data[coin]?.[currency];
+      if (price === undefined) throw new ToolError(`Không có giá cho "${coin}" theo ${currency}.`);
+      const change = data[coin]?.[`${currency}_24h_change`];
       return {
-        name: match.name.common,
-        officialName: match.name.official,
-        capital: match.capital?.[0],
-        region: match.region,
-        population: match.population,
-        currencies: Object.keys(match.currencies ?? {}),
-        languages: Object.values(match.languages ?? {}),
+        coin,
+        currency,
+        price,
+        change24hPercent: change === undefined ? undefined : Math.round(change * 100) / 100,
       };
     },
   },
