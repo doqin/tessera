@@ -1,6 +1,6 @@
 # Tasks: Tool-Invocation/Dashboard Module (003-dashboard-module)
 
-Nguồn: `plan.md`. `[x]` = đã thực hiện; `[ ]` = giai đoạn Thực hiện (đến 21/11/2026).
+Nguồn: `plan.md`. `[x]` = đã thực hiện; `[ ]` = chưa làm (hiện không còn task mở).
 
 ## Foundation (D2 §7 scope)
 

@@ -2,7 +2,7 @@
 
 Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" và đợt chuyển sang Next.js
 13.5.11 + Module Federation — `docs/findings/R2-module-federation-nextjs-approuter.md` §13);
-`[ ]` = giai đoạn Thực hiện (đến 21/11/2026).
+`[ ]` = chưa làm (hiện không còn task mở).
 
 ## Foundation (D2 §7 scope)
 
@@ -85,3 +85,7 @@ Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" và
       _(**Kiểm thật 2026-12-02** (Groq + dev servers): "Tên mình là Khang, mình thích mèo" → "ok";
       lượt sau "Mình tên gì và thích con gì?" → "Bạn tên Khang, thích mèo." Proxy trả 400 cho
       `history` không hợp lệ.)_
+- [x] **T020** Chuỗi phản hồi (tool loop): gửi kết quả tool ngược lại cho model, tối đa 4 vòng × 8
+      call/vòng; mỗi bước là một message agent riêng; proxy validate `toolRounds` (sai → 400) và bỏ
+      `tools` ở vòng cuối (xem spec §9 "Chuỗi phản hồi"). _(`services/toolRounds.ts`,
+      `chatService.sendPrompt`, `groqProxy`; có unit test.)_

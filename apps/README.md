@@ -9,12 +9,12 @@ Next.js 13.5.11 apps độc lập, ghép lại bằng **Module Federation** (`@m
   để dev/test riêng.
 - `dashboard-module/` — **remote** thứ hai (Tool-Invocation/Dashboard module, :3002): expose
   `./DashboardModule`, Shell nạp ở route `/dashboard`. Spec, plan và tasks ở
-  `specs/003-dashboard-module/`; đang trong giai đoạn Thực hiện.
+  `specs/003-dashboard-module/`.
 
-Chạy cả hai (2 terminal): `npm run dev -w chat-module` và `npm run dev -w shell`, mở
-http://localhost:3000/chat. URL remote của Shell cấu hình qua biến môi trường
-`NEXT_PUBLIC_CHAT_MODULE_URL` (mặc định `http://localhost:3001`) — được đọc lúc **build** của
-Shell, nên deploy production phải đặt biến này trước khi build.
+Chạy cả 3 app: `npm run dev:all` ở thư mục gốc (`-- --only=shell,chat` để chạy một phần), mở
+http://localhost:3000. URL remote của Shell cấu hình qua `NEXT_PUBLIC_CHAT_MODULE_URL` (mặc định
+`http://localhost:3001`) và `NEXT_PUBLIC_DASHBOARD_MODULE_URL` (mặc định `http://localhost:3002`) —
+được đọc lúc **build** của Shell, nên deploy production phải đặt các biến này trước khi build.
 
 ## Lưu ý quan trọng
 

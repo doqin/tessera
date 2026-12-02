@@ -3,15 +3,11 @@
 Thư mục SDD của Tool-Invocation/Dashboard module — remote Module Federation thứ hai
 (`apps/dashboard-module`, :3002), được Shell nạp ở route `/dashboard`.
 
-## Trạng thái (cập nhật 2026-11-04)
+## Trạng thái
 
-- **Giai đoạn:** Thực hiện, hạn 21/11/2026.
-- **Đã xong (T001–T011):** scaffold app, cấu hình remote Module Federation, types / service /
-  ViewModel / View, Shell mount `RemoteDashboard` ở `/dashboard` (`apps/shell/components/`),
-  lint / typecheck / test / build.
-- **Còn lại (T012–T016):** parse `parameters`/`result`, trạng thái "đang xử lý", coverage ≥70%,
-  integration test Shell ⇄ Dashboard, đo NFR trên môi trường deploy.
-- Chi tiết từng task: [`tasks.md`](./tasks.md).
+- **Giai đoạn:** đã hoàn thành (`spec.md` Status: Implemented). Tất cả task T001–T016 trong
+  [`tasks.md`](./tasks.md) đã xong, gồm parse `parameters`/`result`, trạng thái "đang xử lý",
+  coverage ≥70%, integration test Shell ⇄ Dashboard và đo NFR trên môi trường deploy.
 
 ## Tài liệu
 

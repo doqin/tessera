@@ -34,6 +34,7 @@ packages/shared-ui/         # Design system dùng chung (dqcss — `@doqin/dqcss
 tools/llm-trial/            # Script thử kết nối LLM API bằng dữ liệu mẫu
 docs/reference/             # Project Charter, D1–D3, Tech Stack
 tests/                      # Integration test giữa shell và module
+e2e/                        # E2E Playwright (Shell nạp remote thật)
 ```
 
 ## Giao diện (spec 004)

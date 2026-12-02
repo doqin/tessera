@@ -2,7 +2,7 @@
 
 Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" 03/10/2026 và đợt chuyển sang
 Next.js 13.5.11 + Module Federation — xem `docs/findings/R2-module-federation-nextjs-approuter.md`
-§13); `[ ]` = còn lại cho giai đoạn Thực hiện (đến 21/11/2026) hoặc chờ phụ thuộc khác.
+§13); `[ ]` = chưa làm hoặc chờ phụ thuộc khác (hiện không còn task mở).
 
 ## Foundation (D2 §7 scope)
 
