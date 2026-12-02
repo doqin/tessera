@@ -33,6 +33,16 @@ describe("chatService.sendPrompt", () => {
     expect(JSON.parse(init.body)).toEqual({ prompt: "xin chào" });
   });
 
+  it("sends the conversation history along with the prompt", async () => {
+    fetchMock.mockResolvedValue(sseResponse([DONE]));
+    const history = [
+      { role: "user" as const, content: "a" },
+      { role: "assistant" as const, content: "b" },
+    ];
+    await sendPrompt("c", { history });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ prompt: "c", history });
+  });
+
   it("accumulates streamed deltas into the final agent message and reports each chunk", async () => {
     fetchMock.mockResolvedValue(
       sseResponse([delta("Xin "), delta("chào"), delta(null), "data: [DONE]\n\n"]),

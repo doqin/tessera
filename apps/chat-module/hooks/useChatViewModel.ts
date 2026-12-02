@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useIntegrationStore } from "@tessera/integration-store";
 import { sendPrompt } from "../services/chatService";
+import { buildHistory } from "../services/contextWindow";
 import type { Message } from "../types/chat";
 
 function createId(): string {
@@ -28,6 +29,9 @@ export interface ChatViewModel {
 export function useChatViewModel(): ChatViewModel {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isSending, setIsSending] = useState(false);
+  // Luôn trỏ tới danh sách message mới nhất để submitPrompt (ổn định) dựng được lịch sử.
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const setLastToolCall = useIntegrationStore((state) => state.setLastToolCall);
 
   const submitPrompt = useCallback(
@@ -35,6 +39,7 @@ export function useChatViewModel(): ChatViewModel {
       const trimmed = promptText.trim();
       if (!trimmed) return;
 
+      const history = buildHistory(messagesRef.current);
       const userMessage: Message = {
         id: createId(),
         role: "user",
@@ -50,6 +55,7 @@ export function useChatViewModel(): ChatViewModel {
 
       try {
         const { message, toolCall } = await sendPrompt(trimmed, {
+          history,
           onDelta: (delta) => {
             streamed += delta;
             const partial: Message = {

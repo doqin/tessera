@@ -80,5 +80,8 @@ Nguồn: `plan.md`. `[x]` = đã thực hiện (phiên "D2 Foundation Setup" và
       nghĩa; `get_crypto_price` bitcoin → 59729 USD (+0,6%); thành phố "zzzzqq" → `result.error`
       "Không tìm thấy…". `restcountries.com` **không bật CORS** (request bị chặn) nên `get_country_info`
       bị thay bằng `get_crypto_price` (CoinGecko, có CORS).)_
-- [ ] **T019** Cửa sổ ngữ cảnh: client gửi `history` (tối đa 20 message / 12 000 ký tự), proxy
+- [x] **T019** Cửa sổ ngữ cảnh: client gửi `history` (tối đa 20 message / 12 000 ký tự), proxy
       validate và đưa vào `messages` của Groq (FR6, AC6).
+      _(**Kiểm thật 2026-12-02** (Groq + dev servers): "Tên mình là Khang, mình thích mèo" → "ok";
+      lượt sau "Mình tên gì và thích con gì?" → "Bạn tên Khang, thích mèo." Proxy trả 400 cho
+      `history` không hợp lệ.)_

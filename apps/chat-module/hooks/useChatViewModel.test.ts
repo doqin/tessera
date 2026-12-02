@@ -46,6 +46,45 @@ describe("useChatViewModel", () => {
     expect(result.current.messages[1]).toMatchObject({ role: "agent", content: "phản hồi mẫu" });
   });
 
+  it("sends earlier sent messages as history, excluding errors and the new prompt", async () => {
+    const reply = (content: string) => ({
+      message: {
+        id: "x",
+        role: "agent" as const,
+        content,
+        status: "sent" as const,
+        createdAt: "now",
+      },
+    });
+    sendPromptMock
+      .mockResolvedValueOnce(reply("one"))
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce(reply("three"));
+    const { result } = renderHook(() => useChatViewModel());
+
+    await act(async () => {
+      await result.current.submitPrompt("q1");
+    });
+    expect(sendPromptMock.mock.calls[0][1]?.history).toEqual([]);
+
+    await act(async () => {
+      await result.current.submitPrompt("q2");
+    });
+    expect(sendPromptMock.mock.calls[1][1]?.history).toEqual([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "one" },
+    ]);
+
+    await act(async () => {
+      await result.current.submitPrompt("q3");
+    });
+    expect(sendPromptMock.mock.calls[2][1]?.history).toEqual([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "one" },
+      { role: "user", content: "q2" },
+    ]);
+  });
+
   it("updates the shared integration store when the response carries a toolCall", async () => {
     const toolCall = {
       id: "t1",

@@ -1,5 +1,6 @@
 import type { ToolCall } from "@tessera/integration-store";
 import type { Message } from "../types/chat";
+import type { HistoryEntry } from "./contextWindow";
 import { executeTool } from "./tools";
 
 export interface ChatServiceResponse {
@@ -8,6 +9,8 @@ export interface ChatServiceResponse {
 }
 
 export interface SendPromptOptions {
+  /** Các lượt trước của phiên (cửa sổ ngữ cảnh) gửi kèm để model nhớ hội thoại. */
+  history?: HistoryEntry[];
   /** Gọi mỗi khi nhận thêm một đoạn nội dung (streaming). */
   onDelta?: (delta: string) => void;
   signal?: AbortSignal;
@@ -133,7 +136,7 @@ async function resolveToolCall(
  */
 export async function sendPrompt(
   promptText: string,
-  { onDelta, signal, timeoutMs = REQUEST_TIMEOUT_MS }: SendPromptOptions = {},
+  { history, onDelta, signal, timeoutMs = REQUEST_TIMEOUT_MS }: SendPromptOptions = {},
 ): Promise<ChatServiceResponse> {
   const controller = new AbortController();
   let timedOut = false;
@@ -168,7 +171,7 @@ export async function sendPrompt(
       response = await fetch(CHAT_API_URL, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prompt: promptText }),
+        body: JSON.stringify({ prompt: promptText, history }),
         signal: controller.signal,
       });
     } catch (error) {
