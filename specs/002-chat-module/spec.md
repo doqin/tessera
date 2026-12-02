@@ -121,8 +121,8 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   tối đa **20 message** và **12 000 ký tự** (cắt từ message cũ nhất, giữ đoạn cuối liền mạch), rồi gửi
   `{ prompt, history }`. Proxy kiểm tra lại `history` (mảng, role `user|assistant`, content là string,
   cùng giới hạn; sai → 400) rồi gửi Groq `messages = [...history, { role: "user", content: prompt }]`.
-  `history` tuỳ chọn (thiếu = hội thoại mới). Kết quả tool **không** nằm trong lịch sử (store chỉ có
-  `lastToolCall`, không có vòng gọi thứ hai); message chỉ-có-tool-call vào lịch sử với câu tóm tắt
+  `history` tuỳ chọn (thiếu = hội thoại mới). Kết quả tool **không** nằm trong `history` của các lượt sau (chỉ có trong chuỗi phản hồi của
+  chính lượt đó, xem "Chuỗi phản hồi" bên dưới); message chỉ-có-tool-call vào lịch sử với câu tóm tắt
   `describeToolResult` (vd. "Huế hiện 27.5°C, nhiều mây."; tool lỗi → "Tool <tên> lỗi: …"). Khi tạo lại/thử lại một lượt, lịch sử chỉ gồm các message đứng trước prompt
   đó (không lặp lại chính prompt). Transcript được giữ qua điều hướng bởi `chatTranscript` (004), nên
   ngữ cảnh cũng còn nguyên khi quay lại `/chat`; "Cuộc trò chuyện mới" xoá cả hai.
@@ -152,10 +152,22 @@ spec này qua Clarify + Checklist. `plan.md` và `tasks.md` đã có trong thư 
   không tìm thấy, HTTP không 2xx) **không** bỏ qua tool-call: vẫn ghi `lastToolCall` với
   `result: { error: "<thông báo>" }` để Dashboard hiển thị. Proxy gửi `tools` tới Groq; `chatService` gom
   `delta.tool_calls` của stream, chạy tool ngay trong module Chat rồi cập nhật `lastToolCall`
-  (kèm `result`). Không gửi kết quả tool ngược lại cho model (không vòng gọi thứ hai) — ngoài phạm
-  vi PoC; nếu model chỉ trả tool-call mà không có text, message agent hiển thị "Đã gọi tool <tên>".
-  Tool lạ hoặc `arguments` không phải JSON object hợp lệ → bỏ qua, không ghi `lastToolCall`. Nhiều
-  tool-call trong một lượt → lấy cái cuối (store chỉ lưu `lastToolCall`).
+  (kèm `result`). Nếu model chỉ trả tool-call mà không có text, message agent hiển thị câu tóm tắt
+  `describeToolResult`. Tool lạ hoặc `arguments` không phải JSON object hợp lệ → bỏ qua, không ghi
+  `lastToolCall`. Nhiều tool-call trong một vòng → hiển thị và ghi `lastToolCall` cái cuối (store chỉ
+  lưu một), nhưng **mọi** tool-call hợp lệ đều được chạy và gửi lại cho model.
+
+- **Chuỗi phản hồi (tool loop):** sau khi chạy tool, `chatService.sendPrompt` gửi kết quả ngược lại
+  cho model để nó viết tiếp hoặc gọi tool tiếp, cho tới khi model trả lời không còn tool-call. Request
+  mang thêm `toolRounds: [{ content, calls: [{ id, name, arguments, result }] }]` (`result` là JSON
+  string, cắt ở 4 000 ký tự); proxy kiểm tra lại (tối đa **4 vòng**, **8 call/vòng**; sai → 400) rồi
+  nối `assistant` (kèm `tool_calls`) + từng message `tool` sau prompt. Hết 4 vòng proxy bỏ `tools` nên
+  model buộc phải trả lời bằng text — chuỗi luôn dừng. Mỗi bước là **một message agent riêng**
+  (text model viết + badge/kết quả tool của bước đó); message kế tiếp bắt đầu stream sau khi bước
+  trước hoàn tất (`onStep`). Tool-call không chạy được (lạ / `arguments` sai) trong vòng có tool-call
+  khác được trả cho model dưới dạng `{ error }` để nó tự sửa; nếu cả vòng không có tool-call hợp lệ
+  nào thì chuỗi dừng ở đó. Vòng sau bị lỗi/timeout → giữ các bước trước, thêm message lỗi; bấm Dừng
+  → chỉ bước đang stream thành `interrupted`.
 
 ## 10. Checklist
 

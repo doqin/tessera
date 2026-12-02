@@ -6,7 +6,7 @@
  * thể chèn HTML/script.
  *
  * Hỗ trợ: heading (#, ##, ###), danh sách `-`/`*` và `1.`, blockquote `>`, code fence ```lang,
- * và inline **bold**, *italic*, `code`, [link](url).
+ * bảng kiểu GFM (`| a | b |` + dòng `|---|:--:|`) và inline **bold**, *italic*, `code`, [link](url).
  */
 
 export type InlineToken =
@@ -23,7 +23,10 @@ export type MarkdownBlock =
   | { type: "heading"; level: 1 | 2 | 3; inline: Inline }
   | { type: "list"; ordered: boolean; items: Inline[] }
   | { type: "quote"; inline: Inline }
-  | { type: "code"; lang: string; content: string };
+  | { type: "code"; lang: string; content: string }
+  | { type: "table"; align: TableAlign[]; header: Inline[]; rows: Inline[][] };
+
+export type TableAlign = "left" | "center" | "right" | null;
 
 const INLINE_PATTERN =
   /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*\n]+\*|_[^_\n]+_|\[[^\]]+\]\([^)\s]+\))/g;
@@ -70,6 +73,55 @@ const ORDERED_ITEM = /^\d+[.)]\s+(.*)$/;
 const BULLET_ITEM = /^[-*]\s+(.*)$/;
 const FENCE = /^```(\w*)\s*$/;
 
+/** Dòng phân cách của bảng: `|---|:---:|--:|` (mỗi ô chỉ gồm `-` và `:` ở hai đầu). */
+const TABLE_DELIMITER = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
+
+/**
+ * Tách một dòng bảng thành các ô. `|` trong `code` hoặc đứng sau `\` không phải dấu ngăn cột;
+ * dấu `|` đầu/cuối dòng là tuỳ chọn.
+ */
+function splitTableRow(line: string): string[] {
+  const cells: string[] = [];
+  let cell = "";
+  let inCode = false;
+  const text = line.trim();
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i] ?? "";
+    if (char === "\\" && text[i + 1] === "|") {
+      cell += "|";
+      i += 1;
+    } else if (char === "`") {
+      inCode = !inCode;
+      cell += char;
+    } else if (char === "|" && !inCode) {
+      cells.push(cell);
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  cells.push(cell);
+  if (text.startsWith("|")) cells.shift();
+  if (text.endsWith("|") && !text.endsWith("\\|") && cells.length > 0) cells.pop();
+  return cells.map((value) => value.trim());
+}
+
+function alignOf(cell: string): TableAlign {
+  const left = cell.startsWith(":");
+  const right = cell.endsWith(":");
+  if (left && right) return "center";
+  if (right) return "right";
+  return left ? "left" : null;
+}
+
+/** Dòng `line` là header của bảng nếu dòng kế tiếp là dòng phân cách cùng số cột. */
+function isTableStart(line: string, next: string | undefined): boolean {
+  if (next === undefined || !line.includes("|") || !next.includes("-")) return false;
+  const delimiter = next.trim();
+  if (!delimiter.includes("|") || !TABLE_DELIMITER.test(delimiter)) return false;
+  return splitTableRow(line).length === splitTableRow(delimiter).length;
+}
+
 /** Parse toàn bộ văn bản thành danh sách block. */
 export function parseMarkdown(text: string): MarkdownBlock[] {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
@@ -100,6 +152,27 @@ export function parseMarkdown(text: string): MarkdownBlock[] {
 
     if (!line.trim()) {
       flushParagraph();
+      continue;
+    }
+
+    if (isTableStart(line, lines[index + 1])) {
+      flushParagraph();
+      const header = splitTableRow(line);
+      const align = splitTableRow(lines[index + 1] ?? "").map(alignOf);
+      const rows: Inline[][] = [];
+      index += 2;
+      while (
+        index < lines.length &&
+        (lines[index] ?? "").trim() &&
+        (lines[index] ?? "").includes("|")
+      ) {
+        const cells = splitTableRow(lines[index] ?? "");
+        // Hàng thiếu ô thì thêm ô rỗng, thừa ô thì bỏ (như GFM).
+        rows.push(header.map((_, column) => parseInline(cells[column] ?? "")));
+        index += 1;
+      }
+      index -= 1;
+      blocks.push({ type: "table", align, header: header.map((cell) => parseInline(cell)), rows });
       continue;
     }
 

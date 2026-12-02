@@ -47,6 +47,35 @@ function renderBlock(block: MarkdownBlock, index: number): ReactNode {
       ));
       return block.ordered ? <ol key={index}>{items}</ol> : <ul key={index}>{items}</ul>;
     }
+    case "table":
+      return (
+        <div key={index} className="ts-md__table">
+          <table>
+            <thead>
+              <tr>
+                {block.header.map((cell, column) => (
+                  <th key={column} style={{ textAlign: block.align[column] ?? undefined }}>
+                    {renderInline(cell)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            {block.rows.length > 0 && (
+              <tbody>
+                {block.rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {row.map((cell, column) => (
+                      <td key={column} style={{ textAlign: block.align[column] ?? undefined }}>
+                        {renderInline(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            )}
+          </table>
+        </div>
+      );
     case "quote":
       return <blockquote key={index}>{renderInline(block.inline)}</blockquote>;
     default:

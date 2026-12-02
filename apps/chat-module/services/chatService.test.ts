@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { ChatTimeoutError, sendPrompt } from "./chatService";
+import { MAX_TOOL_RESULT_CHARS, MAX_TOOL_ROUNDS } from "./toolRounds";
 
 function sseResponse(chunks: string[], init: ResponseInit = { status: 200 }): Response {
   const encoder = new TextEncoder();
@@ -71,6 +72,13 @@ describe("chatService.sendPrompt", () => {
   it("rejects when the API responds with an error status", async () => {
     fetchMock.mockResolvedValue(new Response("{}", { status: 502 }));
     await expect(sendPrompt("hi")).rejects.toThrow("502");
+  });
+
+  it("shows the proxy's error message when it gives one", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: "Groq API lỗi (429)." }), { status: 502 }),
+    );
+    await expect(sendPrompt("hi")).rejects.toThrow("Groq API lỗi (429). (502)");
   });
 
   it("generates fresh message ids and no toolCall for plain text replies", async () => {
@@ -187,6 +195,165 @@ describe("chatService.sendPrompt", () => {
         name: "search_wikipedia",
         params: { query: "mf" },
         result: [{ title: "MF", snippet: "Micro frontend" }],
+      });
+    });
+
+    describe("response chaining", () => {
+      const defineCall = (id: string, word = "store") =>
+        sseResponse([
+          delta("Để mình tra từ."),
+          toolDelta({
+            index: 0,
+            id,
+            function: { name: "define_word", arguments: JSON.stringify({ word }) },
+          }),
+          finish,
+        ]);
+      const dictionary = () => json([{ word: "store", meanings: [] }]);
+      const bodies = () =>
+        fetchMock.mock.calls
+          .filter(([url]) => url.endsWith("/api/chat"))
+          .map(([, init]) => JSON.parse(init.body));
+
+      it("feeds the tool result back and returns the model's follow-up as the final message", async () => {
+        const replies = [defineCall("c1"), sseResponse([delta("Store là kho dùng chung."), DONE])];
+        routeFetch(() => replies.shift() as Response, { "api.dictionaryapi.dev": dictionary });
+        const onStep = jest.fn();
+        const onDelta = jest.fn();
+
+        const { message, toolCall } = await sendPrompt("giải thích store", { onStep, onDelta });
+
+        expect(message).toMatchObject({ status: "sent", content: "Store là kho dùng chung." });
+        expect(toolCall).toBeUndefined();
+        expect(onStep).toHaveBeenCalledTimes(1);
+        expect(onStep.mock.calls[0][0]).toMatchObject({
+          message: { content: "Để mình tra từ." },
+          toolCall: { id: "c1", name: "define_word" },
+        });
+        // onStep chạy trước khi message kế tiếp bắt đầu stream.
+        expect(onDelta.mock.calls.map(([d]) => d)).toEqual([
+          "Để mình tra từ.",
+          "Store là kho dùng chung.",
+        ]);
+
+        const [first, second] = bodies();
+        expect(first).toEqual({ prompt: "giải thích store" });
+        expect(second.toolRounds).toEqual([
+          {
+            content: "Để mình tra từ.",
+            calls: [
+              {
+                id: "c1",
+                name: "define_word",
+                arguments: '{"word":"store"}',
+                result: JSON.stringify({ word: "store", meanings: [] }),
+              },
+            ],
+          },
+        ]);
+      });
+
+      it("chains several tool rounds in order", async () => {
+        const replies = [
+          defineCall("c1"),
+          defineCall("c2", "state"),
+          sseResponse([delta("Xong."), DONE]),
+        ];
+        routeFetch(() => replies.shift() as Response, { "api.dictionaryapi.dev": dictionary });
+        const onStep = jest.fn();
+
+        const { message } = await sendPrompt("hi", { onStep });
+
+        expect(message.content).toBe("Xong.");
+        expect(onStep).toHaveBeenCalledTimes(2);
+        expect(bodies().map((b) => b.toolRounds?.length ?? 0)).toEqual([0, 1, 2]);
+      });
+
+      it("answers every tool call of a round, including ones that could not run", async () => {
+        const replies = [
+          sseResponse([
+            toolDelta({
+              index: 0,
+              id: "ok",
+              function: { name: "define_word", arguments: '{"word":"a"}' },
+            }),
+            toolDelta({ index: 1, id: "bad", function: { name: "rm_rf", arguments: "{}" } }),
+            toolDelta({
+              index: 2,
+              id: "junk",
+              function: { name: "get_weather", arguments: "{city" },
+            }),
+            finish,
+          ]),
+          sseResponse([delta("ok"), DONE]),
+        ];
+        routeFetch(() => replies.shift() as Response, { "api.dictionaryapi.dev": dictionary });
+
+        await sendPrompt("hi");
+
+        const calls = bodies()[1].toolRounds[0].calls as {
+          id: string;
+          arguments: string;
+          result: string;
+        }[];
+        expect(calls.map((c) => c.id)).toEqual(["ok", "bad", "junk"]);
+        expect(JSON.parse(calls[1].result)).toEqual({ error: "Tool không tồn tại." });
+        expect(JSON.parse(calls[2].result)).toEqual({ error: "Đối số không hợp lệ." });
+        expect(calls[2].arguments).toBe("{}");
+      });
+
+      it("does not loop when no tool call actually ran", async () => {
+        routeFetch(() =>
+          sseResponse([
+            toolDelta({ index: 0, function: { name: "rm_rf", arguments: "{}" } }),
+            finish,
+          ]),
+        );
+        const onStep = jest.fn();
+        await sendPrompt("hi", { onStep });
+        expect(onStep).not.toHaveBeenCalled();
+        expect(bodies()).toHaveLength(1);
+      });
+
+      it("stops after MAX_TOOL_ROUNDS even if the model keeps calling tools", async () => {
+        routeFetch(() => defineCall(`c${Math.random()}`), { "api.dictionaryapi.dev": dictionary });
+        const onStep = jest.fn();
+
+        const { toolCall } = await sendPrompt("hi", { onStep });
+
+        expect(bodies()).toHaveLength(MAX_TOOL_ROUNDS + 1);
+        expect(onStep).toHaveBeenCalledTimes(MAX_TOOL_ROUNDS);
+        expect(toolCall?.name).toBe("define_word");
+      });
+
+      it("truncates oversized tool results sent back to the model", async () => {
+        const replies = [defineCall("c1"), sseResponse([delta("ok"), DONE])];
+        routeFetch(() => replies.shift() as Response, {
+          "api.dictionaryapi.dev": () =>
+            json([
+              {
+                word: "x",
+                meanings: [
+                  {
+                    partOfSpeech: "noun",
+                    definitions: [{ definition: "d".repeat(MAX_TOOL_RESULT_CHARS * 2) }],
+                  },
+                ],
+              },
+            ]),
+        });
+        await sendPrompt("hi");
+        const sent = bodies()[1].toolRounds[0].calls[0].result as string;
+        expect(sent.length).toBeLessThanOrEqual(MAX_TOOL_RESULT_CHARS + 32);
+        expect(sent).toContain("[đã cắt bớt]");
+      });
+
+      it("keeps earlier steps and rejects when a later round fails", async () => {
+        const replies = [defineCall("c1"), new Response("{}", { status: 502 })];
+        routeFetch(() => replies.shift() as Response, { "api.dictionaryapi.dev": dictionary });
+        const onStep = jest.fn();
+        await expect(sendPrompt("hi", { onStep })).rejects.toThrow("502");
+        expect(onStep).toHaveBeenCalledTimes(1);
       });
     });
 

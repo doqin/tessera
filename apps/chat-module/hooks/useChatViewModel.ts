@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIntegrationStore } from "@tessera/integration-store";
-import { sendPrompt } from "../services/chatService";
+import { sendPrompt, type ChatServiceResponse } from "../services/chatService";
 import { buildHistory } from "../services/contextWindow";
 import type { Message } from "../types/chat";
 
@@ -116,8 +116,9 @@ export function useChatViewModel(): ChatViewModel {
       };
       if (appendUser) setMessages((prev) => [...prev, userMessage]);
 
-      const agentId = createId();
-      const startedAt = now();
+      // Một lượt có thể sinh nhiều message agent (chuỗi tool-call → trả lời): mỗi bước một message.
+      let agentId = createId();
+      let stepStartedAt = now();
       const controller = new AbortController();
       abortRef.current = controller;
       pendingRef.current += 1;
@@ -126,8 +127,28 @@ export function useChatViewModel(): ChatViewModel {
 
       let streamed = "";
 
+      const commit = ({ message, toolCall }: ChatServiceResponse) => {
+        // Chốt id ngay: updater của setState chạy muộn, lúc đó `agentId` có thể đã sang bước kế.
+        const id = agentId;
+        const durationMs = Math.round(now() - stepStartedAt);
+        const failed = toolCall ? isToolError(toolCall.result) : false;
+        setMessages((prev) =>
+          upsertMessage(prev, {
+            ...message,
+            id,
+            toolName: toolCall?.name,
+            durationMs,
+            toolResult: toolCall?.result,
+            toolStatus: toolCall ? (failed ? "error" : "success") : undefined,
+          }),
+        );
+        if (toolCall) {
+          setLastToolCall({ ...toolCall, durationMs, status: failed ? "error" : "success" });
+        }
+      };
+
       try {
-        const { message, toolCall } = await sendPrompt(trimmed, {
+        const response = await sendPrompt(trimmed, {
           history,
           signal: controller.signal,
           onDelta: (delta) => {
@@ -141,28 +162,17 @@ export function useChatViewModel(): ChatViewModel {
             };
             setMessages((prev) => upsertMessage(prev, partial));
           },
+          onStep: (step) => {
+            commit(step);
+            agentId = createId();
+            stepStartedAt = now();
+            streamed = "";
+            setStreamingId(agentId);
+          },
         });
-
-        const durationMs = Math.round(now() - startedAt);
-        setMessages((prev) =>
-          upsertMessage(prev, {
-            ...message,
-            id: agentId,
-            toolName: toolCall?.name,
-            durationMs,
-            toolResult: toolCall?.result,
-            toolStatus: toolCall ? (isToolError(toolCall.result) ? "error" : "success") : undefined,
-          }),
-        );
-        if (toolCall) {
-          setLastToolCall({
-            ...toolCall,
-            durationMs,
-            status: isToolError(toolCall.result) ? "error" : "success",
-          });
-        }
+        commit(response);
       } catch (error) {
-        const durationMs = Math.round(now() - startedAt);
+        const durationMs = Math.round(now() - stepStartedAt);
 
         if (controller.signal.aborted) {
           // Người dùng bấm Dừng: giữ phần đã stream, đánh dấu bị ngắt (Clarify 002 §9).

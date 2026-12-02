@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { MAX_HISTORY_MESSAGES } from "./contextWindow";
+import { MAX_TOOL_ROUNDS } from "./toolRounds";
 import { MAX_PROMPT_LENGTH, handleChatRequest, handleOptions } from "./groqProxy";
 
 const post = (body: unknown) =>
@@ -13,6 +14,7 @@ describe("groqProxy", () => {
   const env = { ...process.env };
 
   beforeEach(() => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
     fetchMock.mockReset();
     global.fetch = fetchMock as unknown as typeof fetch;
     process.env = { ...env, GROQ_API_KEY: "test-key" };
@@ -52,6 +54,25 @@ describe("groqProxy", () => {
     ["too-long prompt", { prompt: "a".repeat(MAX_PROMPT_LENGTH + 1) }],
     ["non-array history", { prompt: "hi", history: "x" }],
     ["history with a system role", { prompt: "hi", history: [{ role: "system", content: "x" }] }],
+    ["non-array toolRounds", { prompt: "hi", toolRounds: "x" }],
+    ["toolRounds with no calls", { prompt: "hi", toolRounds: [{ content: "", calls: [] }] }],
+    [
+      "toolRounds call without an id",
+      {
+        prompt: "hi",
+        toolRounds: [{ content: "", calls: [{ name: "a", arguments: "{}", result: "1" }] }],
+      },
+    ],
+    [
+      "too many toolRounds",
+      {
+        prompt: "hi",
+        toolRounds: Array.from({ length: MAX_TOOL_ROUNDS + 1 }, () => ({
+          content: "",
+          calls: [{ id: "i", name: "a", arguments: "{}", result: "1" }],
+        })),
+      },
+    ],
     [
       "oversized history",
       {
@@ -131,6 +152,7 @@ describe("groqProxy", () => {
     fetchMock.mockResolvedValue(new Response("secret details", { status: 401 }));
     const res = await handleChatRequest(post({ prompt: "x" }));
     expect(res.status).toBe(502);
+    expect(console.error).toHaveBeenCalled();
     expect(await res.text()).not.toContain("secret");
   });
 
@@ -138,5 +160,50 @@ describe("groqProxy", () => {
     fetchMock.mockRejectedValue(new Error("network"));
     const res = await handleChatRequest(post({ prompt: "x" }));
     expect(res.status).toBe(502);
+  });
+
+  describe("toolRounds", () => {
+    const round = {
+      content: "Để mình tra.",
+      calls: [{ id: "c1", name: "define_word", arguments: '{"word":"a"}', result: '{"word":"a"}' }],
+    };
+
+    it("appends the assistant tool_calls and tool results after the prompt", async () => {
+      fetchMock.mockResolvedValue(new Response("", { status: 200 }));
+      await handleChatRequest(post({ prompt: "hi", toolRounds: [round] }));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.messages).toEqual([
+        { role: "user", content: "hi" },
+        {
+          role: "assistant",
+          content: "Để mình tra.",
+          tool_calls: [
+            {
+              id: "c1",
+              type: "function",
+              function: { name: "define_word", arguments: '{"word":"a"}' },
+            },
+          ],
+        },
+        { role: "tool", tool_call_id: "c1", content: '{"word":"a"}' },
+      ]);
+      expect(body.tools).toBeDefined();
+    });
+
+    it("sends null content for a tool-only assistant turn", async () => {
+      fetchMock.mockResolvedValue(new Response("", { status: 200 }));
+      await handleChatRequest(post({ prompt: "hi", toolRounds: [{ ...round, content: "" }] }));
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content).toBeNull();
+    });
+
+    it("withholds tools once the round budget is spent so the model must answer in text", async () => {
+      fetchMock.mockResolvedValue(new Response("", { status: 200 }));
+      await handleChatRequest(
+        post({ prompt: "hi", toolRounds: Array.from({ length: MAX_TOOL_ROUNDS }, () => round) }),
+      );
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.tools).toBeUndefined();
+      expect(body.tool_choice).toBeUndefined();
+    });
   });
 });

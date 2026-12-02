@@ -4,6 +4,7 @@
  * trong trình duyệt của Shell nên không được chứa key). Tách khỏi `route.ts` để unit test được.
  */
 import { parseHistory } from "./contextWindow";
+import { MAX_TOOL_ROUNDS, parseToolRounds, toolRoundMessages } from "./toolRounds";
 import { TOOL_DEFINITIONS } from "./tools";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
@@ -37,10 +38,16 @@ export async function handleChatRequest(request: Request): Promise<Response> {
 
   let prompt: unknown;
   let rawHistory: unknown;
+  let rawToolRounds: unknown;
   try {
-    ({ prompt, history: rawHistory } = (await request.json()) as {
+    ({
+      prompt,
+      history: rawHistory,
+      toolRounds: rawToolRounds,
+    } = (await request.json()) as {
       prompt?: unknown;
       history?: unknown;
+      toolRounds?: unknown;
     });
   } catch {
     return jsonError(400, "Body phải là JSON.");
@@ -54,6 +61,10 @@ export async function handleChatRequest(request: Request): Promise<Response> {
 
   const history = parseHistory(rawHistory);
   if (!history) return jsonError(400, "history không hợp lệ.");
+  const toolRounds = parseToolRounds(rawToolRounds);
+  if (!toolRounds) return jsonError(400, "toolRounds không hợp lệ.");
+  // Hết số vòng tool: bỏ `tools` để model buộc phải trả lời bằng text.
+  const toolsEnabled = toolRounds.length < MAX_TOOL_ROUNDS;
 
   let upstream: Response;
   try {
@@ -62,19 +73,20 @@ export async function handleChatRequest(request: Request): Promise<Response> {
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: process.env.GROQ_MODEL ?? DEFAULT_MODEL,
-        messages: [...history, { role: "user", content: prompt }],
+        messages: [...history, { role: "user", content: prompt }, ...toolRoundMessages(toolRounds)],
         stream: true,
-        tools: TOOL_DEFINITIONS,
-        tool_choice: "auto",
+        ...(toolsEnabled ? { tools: TOOL_DEFINITIONS, tool_choice: "auto" } : {}),
       }),
       signal: request.signal,
     });
-  } catch {
+  } catch (error) {
+    console.error("[chat] Không kết nối được Groq:", error);
     return jsonError(502, "Không kết nối được Groq API.");
   }
 
   if (!upstream.ok || !upstream.body) {
-    // Không chuyển tiếp body lỗi của Groq (có thể chứa thông tin nhạy cảm).
+    // Không chuyển tiếp body lỗi của Groq (có thể chứa thông tin nhạy cảm) — chỉ ghi log server.
+    console.error(`[chat] Groq trả ${upstream.status}:`, await upstream.text().catch(() => ""));
     return jsonError(502, `Groq API lỗi (${upstream.status}).`);
   }
 

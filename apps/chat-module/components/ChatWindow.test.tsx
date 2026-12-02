@@ -15,8 +15,8 @@ describe("ChatWindow", () => {
     const onSuggestion = jest.fn();
     render(<ChatWindow messages={[]} onSuggestion={onSuggestion} />);
 
-    await user.click(screen.getByRole("button", { name: /Tìm tài liệu về module federation/ }));
-    expect(onSuggestion).toHaveBeenCalledWith("Tìm tài liệu về module federation");
+    await user.click(screen.getByRole("button", { name: /Tra cứu Hội An trên Wikipedia/ }));
+    expect(onSuggestion).toHaveBeenCalledWith("Tra cứu Hội An trên Wikipedia");
   });
 
   it("renders messages in the given order", () => {

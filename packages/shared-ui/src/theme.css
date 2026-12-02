@@ -1347,6 +1347,48 @@ li {
   color: var(--dq-color-muted);
 }
 
+/* GFM tables: scroll horizontally inside the bubble instead of widening it. */
+.ts-md__table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--dq-color-border);
+  border-radius: 10px;
+}
+
+.ts-md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85em;
+  line-height: 1.45;
+}
+
+.ts-md th,
+.ts-md td {
+  padding: 0.4rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--dq-color-border);
+}
+
+.ts-md td code {
+  white-space: nowrap;
+}
+
+.ts-md th {
+  background: var(--ts-surface-3);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.ts-md tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ts-md td + td,
+.ts-md th + th {
+  border-left: 1px solid var(--dq-color-border);
+}
+
 .ts-msg--user .ts-md code {
   border-color: rgb(255 255 255 / 30%);
   background: rgb(255 255 255 / 16%);

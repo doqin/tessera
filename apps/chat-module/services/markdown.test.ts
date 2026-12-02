@@ -68,4 +68,53 @@ describe("parseMarkdown", () => {
     const blocks = parseMarkdown("- a\r\n- b");
     expect(blocks[0]).toMatchObject({ type: "list" });
   });
+
+  describe("tables", () => {
+    const text = (inline: unknown) => JSON.stringify(inline);
+
+    it("parses a GFM table with alignment", () => {
+      const [block] = parseMarkdown(
+        "| Tên | Giá | Ghi chú |\n|:--|--:|:-:|\n| a | 1 | x |\n| b | 2 | y |",
+      );
+      expect(block).toMatchObject({ type: "table", align: ["left", "right", "center"] });
+      if (block?.type !== "table") throw new Error("not a table");
+      expect(block.header).toHaveLength(3);
+      expect(block.rows).toHaveLength(2);
+      expect(text(block.rows[1]?.[0])).toContain("b");
+    });
+
+    it("works without outer pipes and interrupts a paragraph", () => {
+      const blocks = parseMarkdown("Đây là bảng:\na | b\n--|--\n1 | 2");
+      expect(blocks.map((b) => b.type)).toEqual(["paragraph", "table"]);
+    });
+
+    it("pads short rows, drops extra cells and parses inline in cells", () => {
+      const [block] = parseMarkdown("| a | b |\n|---|---|\n| **x** |\n| 1 | 2 | 3 |");
+      if (block?.type !== "table") throw new Error("not a table");
+      expect(block.rows[0]).toHaveLength(2);
+      expect(block.rows[0]?.[0]).toEqual([{ kind: "bold", value: "x" }]);
+      expect(block.rows[0]?.[1]).toEqual([{ kind: "text", value: "" }]);
+      expect(block.rows[1]).toHaveLength(2);
+    });
+
+    it("does not split on pipes inside code or escaped pipes", () => {
+      const [block] = parseMarkdown("| a | b |\n|---|---|\n| `x|y` | p\\|q |");
+      if (block?.type !== "table") throw new Error("not a table");
+      expect(block.rows[0]?.[0]).toEqual([{ kind: "code", value: "x|y" }]);
+      expect(block.rows[0]?.[1]).toEqual([{ kind: "text", value: "p|q" }]);
+    });
+
+    it("ends the table at a blank line", () => {
+      const blocks = parseMarkdown("| a |\n|---|\n| 1 |\n\nsau bảng");
+      expect(blocks.map((b) => b.type)).toEqual(["table", "paragraph"]);
+    });
+
+    it.each([
+      ["no delimiter row", "| a | b |\n| c | d |"],
+      ["column count mismatch", "| a | b |\n|---|"],
+      ["delimiter without a pipe", "a b\n---"],
+    ])("leaves %s as a paragraph", (_name, input) => {
+      expect(parseMarkdown(input).every((b) => b.type !== "table")).toBe(true);
+    });
+  });
 });
