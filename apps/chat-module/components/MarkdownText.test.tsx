@@ -39,4 +39,20 @@ describe("MarkdownText", () => {
     render(<MarkdownText text="chỉ là chữ" />);
     expect(screen.getByText("chỉ là chữ")).toBeInTheDocument();
   });
+
+  it("renders a table with header, aligned cells and inline formatting", () => {
+    const { container } = render(
+      <MarkdownText text={"| Tool | Giá |\n|:--|--:|\n| `get_weather` | **29** |"} />,
+    );
+    expect(container.querySelectorAll("thead th")).toHaveLength(2);
+    expect(screen.getByRole("columnheader", { name: "Giá" })).toHaveStyle({ textAlign: "right" });
+    expect(container.querySelector("tbody td code")?.textContent).toBe("get_weather");
+    expect(container.querySelector("tbody td strong")?.textContent).toBe("29");
+  });
+
+  it("renders a header-only table without an empty tbody", () => {
+    const { container } = render(<MarkdownText text={"| a |\n|---|"} />);
+    expect(container.querySelector("table")).not.toBeNull();
+    expect(container.querySelector("tbody")).toBeNull();
+  });
 });

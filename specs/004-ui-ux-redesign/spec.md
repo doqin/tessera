@@ -140,7 +140,7 @@ tin trạng thái nhất quán giữa Shell và các module — dù chúng đư�
   sang tiếng Anh ngay; bấm VI đổi lại.
 - **AC5:** Ở trạng thái rỗng của Chat, bấm một gợi ý → prompt được gửi và phản hồi stream hiện dần;
   trong lúc stream có nút Dừng; bấm Dừng → phần đã nhận giữ lại với nhãn "bị ngắt".
-- **AC6:** Phản hồi agent chứa Markdown (`**đậm**`, code fence, danh sách) → hiển thị đúng cấu trúc,
+- **AC6:** Phản hồi agent chứa Markdown (`**đậm**`, code fence, danh sách, bảng) → hiển thị đúng cấu trúc,
   không hiện ký tự `**`/``` ``.
 - **AC7:** Sau khi agent gọi tool → Dashboard tự cập nhật: KPI +1, dòng thời gian có mục mới, panel
   chi tiết hiện tham số/kết quả; nút "Sao chép JSON" copy đúng payload.
@@ -185,8 +185,8 @@ tin trạng thái nhất quán giữa Shell và các module — dù chúng đư�
   qua Module Federation nên locale đổi ở Shell là đổi ngay trong module.
 - **Vì sao vẫn giữ copy tiếng Việt mặc định?** Đồ án và người dùng cuối là người Việt; e2e/unit test
   hiện có bám theo chuỗi tiếng Việt. EN là lựa chọn phụ.
-- **Markdown ở mức nào?** Chỉ tập con an toàn (heading, list, quote, code fence, bold/italic/inline
-  code/link). Không HTML thô, không bảng, không ảnh — đủ cho phản hồi agent của PoC.
+- **Markdown ở mức nào?** Chỉ tập con an toàn (heading, list, quote, code fence, bảng GFM, bold/italic/inline
+  code/link). Bảng GFM (`| a | b |` + dòng `|---|`, có căn lề, cuộn ngang khi rộng) được hỗ trợ. Không HTML thô, không ảnh — đủ cho phản hồi agent của PoC.
 - **Dừng stream xử lý thế nào?** `AbortController` ở ViewModel; phần đã nhận giữ lại với
   `status: "interrupted"` (khớp Clarify 002 §9), không ghi `lastToolCall` cho lượt bị huỷ.
 - **Vì sao lịch sử 50 phần tử?** Đủ cho demo và KPI, vẫn là "trong phiên" (không phải kho dữ liệu);
