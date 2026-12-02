@@ -20,18 +20,26 @@ describe("tools", () => {
       "get_crypto_price",
       "define_word",
     ]);
-    TOOL_DEFINITIONS.forEach((t) => expect(t.function.parameters.required.length).toBeGreaterThan(0));
+    TOOL_DEFINITIONS.forEach((t) =>
+      expect(t.function.parameters.required.length).toBeGreaterThan(0),
+    );
   });
 
   it("get_weather geocodes the city then reads current weather", async () => {
     fetchMock
-      .mockResolvedValueOnce(json({ results: [{ name: "Đà Nẵng", latitude: 16.07, longitude: 108.22 }] }))
+      .mockResolvedValueOnce(
+        json({ results: [{ name: "Đà Nẵng", latitude: 16.07, longitude: 108.22 }] }),
+      )
       .mockResolvedValueOnce(json({ current: { temperature_2m: 31.4, weather_code: 3 } }));
     const executed = await executeTool("get_weather", { city: " Đà Nẵng " });
     expect(calledUrl(fetchMock, 0).hostname).toBe("geocoding-api.open-meteo.com");
     expect(calledUrl(fetchMock, 0).searchParams.get("name")).toBe("Đà Nẵng");
     expect(calledUrl(fetchMock, 1).searchParams.get("latitude")).toBe("16.07");
-    expect(executed?.result).toEqual({ city: "Đà Nẵng", temperatureC: 31.4, condition: "Nhiều mây" });
+    expect(executed?.result).toEqual({
+      city: "Đà Nẵng",
+      temperatureC: 31.4,
+      condition: "Nhiều mây",
+    });
   });
 
   it("get_weather defaults the city to Hà Nội and reports an unknown city as an error", async () => {
@@ -45,7 +53,12 @@ describe("tools", () => {
     fetchMock.mockResolvedValueOnce(
       json({
         query: {
-          search: [{ title: "Micro frontend", snippet: 'Kiến trúc <span class="searchmatch">mfe</span> &amp; web' }],
+          search: [
+            {
+              title: "Micro frontend",
+              snippet: 'Kiến trúc <span class="searchmatch">mfe</span> &amp; web',
+            },
+          ],
         },
       }),
     );
@@ -63,7 +76,11 @@ describe("tools", () => {
 
   it("get_exchange_rate converts using the rate for the base currency", async () => {
     fetchMock.mockResolvedValueOnce(
-      json({ result: "success", time_last_update_utc: "Tue, 01 Dec 2026 00:00:01 +0000", rates: { VND: 25000 } }),
+      json({
+        result: "success",
+        time_last_update_utc: "Tue, 01 Dec 2026 00:00:01 +0000",
+        rates: { VND: 25000 },
+      }),
     );
     const executed = await executeTool("get_exchange_rate", { from: "usd", to: "vnd", amount: 2 });
     expect(calledUrl(fetchMock, 0).pathname).toBe("/v6/latest/USD");
@@ -78,11 +95,15 @@ describe("tools", () => {
   });
 
   it("get_exchange_rate rejects bad currency codes and unknown target currencies", async () => {
-    expect((await executeTool("get_exchange_rate", { from: "dollars", to: "vnd" }))?.result).toEqual({
+    expect(
+      (await executeTool("get_exchange_rate", { from: "dollars", to: "vnd" }))?.result,
+    ).toEqual({
       error: expect.any(String),
     });
     expect(fetchMock).not.toHaveBeenCalled();
-    fetchMock.mockResolvedValueOnce(json({ result: "success", time_last_update_utc: "x", rates: {} }));
+    fetchMock.mockResolvedValueOnce(
+      json({ result: "success", time_last_update_utc: "x", rates: {} }),
+    );
     expect((await executeTool("get_exchange_rate", { from: "usd", to: "xyz" }))?.result).toEqual({
       error: expect.stringContaining("XYZ"),
     });
@@ -119,7 +140,12 @@ describe("tools", () => {
         {
           word: "hello",
           phonetic: "/həˈləʊ/",
-          meanings: [meaning("noun", "a greeting"), meaning("verb", "to greet"), meaning("adj", "a"), meaning("adv", "b")],
+          meanings: [
+            meaning("noun", "a greeting"),
+            meaning("verb", "to greet"),
+            meaning("adj", "a"),
+            meaning("adv", "b"),
+          ],
         },
       ]),
     );
@@ -151,7 +177,9 @@ describe("tools", () => {
     fetchMock.mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) =>
-          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
         ),
     );
     const executed = await executeTool("define_word", { word: "a" }, { timeoutMs: 20 });
@@ -163,7 +191,9 @@ describe("tools", () => {
     fetchMock.mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) =>
-          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
         ),
     );
     const pending = executeTool("define_word", { word: "a" }, { signal: controller.signal });

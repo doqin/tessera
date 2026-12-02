@@ -76,7 +76,10 @@ describe("chatService.sendPrompt", () => {
       `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [tc] } }] })}\n\n`;
     const finish = `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\n`;
     const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
     const wikiHits = { query: { search: [{ title: "MF", snippet: "Micro <b>frontend</b>" }] } };
 
     /** `/api/chat` → SSE; host của tool → `tools[host]` (mặc định 404). */
@@ -146,7 +149,10 @@ describe("chatService.sendPrompt", () => {
       routeFetch(
         () =>
           sseResponse([
-            toolDelta({ index: 0, function: { name: "search_wikipedia", arguments: '{"query":"x"}' } }),
+            toolDelta({
+              index: 0,
+              function: { name: "search_wikipedia", arguments: '{"query":"x"}' },
+            }),
             finish,
           ]),
         { "vi.wikipedia.org": () => json({}, 500) },

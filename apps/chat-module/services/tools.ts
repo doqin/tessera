@@ -45,7 +45,8 @@ function requiredStr(value: unknown, label: string): string {
 
 function currencyCode(value: unknown, label: string): string {
   const code = str(value, "").toUpperCase();
-  if (!/^[A-Z]{3}$/.test(code)) throw new ToolError(`${label} phải là mã tiền tệ 3 chữ cái (vd. USD).`);
+  if (!/^[A-Z]{3}$/.test(code))
+    throw new ToolError(`${label} phải là mã tiền tệ 3 chữ cái (vd. USD).`);
   return code;
 }
 
@@ -160,7 +161,8 @@ const TOOLS: Record<string, Tool> = {
     run: async (params, options) => {
       const from = currencyCode(params.from, "from");
       const to = currencyCode(params.to, "to");
-      const amount = typeof params.amount === "number" && Number.isFinite(params.amount) ? params.amount : 1;
+      const amount =
+        typeof params.amount === "number" && Number.isFinite(params.amount) ? params.amount : 1;
       const data = (await fetchJson(`https://open.er-api.com/v6/latest/${from}`, options)) as {
         result?: string;
         time_last_update_utc?: string;
@@ -261,6 +263,8 @@ export async function executeTool(
     return { result: await TOOLS[name].run(params, { signal, timeoutMs }) };
   } catch (error) {
     if (signal?.aborted) throw error;
-    return { result: { error: error instanceof Error ? error.message : "Tool lỗi không xác định." } };
+    return {
+      result: { error: error instanceof Error ? error.message : "Tool lỗi không xác định." },
+    };
   }
 }
